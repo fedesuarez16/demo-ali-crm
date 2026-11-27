@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useMemo, useCallback, useDeferredValue, useRef } from 'react';
 import AppLayout from '../components/AppLayout';
 import LeadCards from '../components/LeadCards';
+import HorizontalScrollArea from '../components/HorizontalScrollArea';
 import LeadFilter from '../components/LeadFilter';
 import LeadEditSidebar from '../components/LeadEditSidebar';
 import AgentStatusToggle from '../components/AgentStatusToggle';
@@ -588,6 +589,32 @@ export default function LeadsKanbanPage() {
     [visibleColumns, customColumns, columnColors]
   );
 
+  // Reordenar arrastrando el header de la columna en el tablero.
+  const handleReorderColumns = useCallback(
+    async (nextOrder: string[], movedColumn: string) => {
+      const previousVisible = visibleColumns;
+      const previousCustom = customColumns;
+
+      const seen = new Set<string>();
+      const next = nextOrder.map(normalizeColumnName).filter(c => {
+        if (!c || seen.has(c)) return false;
+        seen.add(c);
+        return true;
+      });
+      const promoted = promoteToCustomIfOrphan(movedColumn, customColumns);
+
+      setVisibleColumns(next);
+      setCustomColumns(promoted);
+      const success = await saveKanbanColumns(promoted, next, columnColors);
+      if (!success) {
+        setVisibleColumns(previousVisible);
+        setCustomColumns(previousCustom);
+        alert('❌ No se pudo guardar el nuevo orden de columnas');
+      }
+    },
+    [visibleColumns, customColumns, columnColors]
+  );
+
   const toggleColumnSelector = () => {
     setIsColumnSelectorVisible(!isColumnSelectorVisible);
   };
@@ -907,7 +934,12 @@ export default function LeadsKanbanPage() {
           {/* Barra de productos/servicios */}
           {propiedadesInteres.length > 0 && (
             <div className="px-6 py-3 border-t border-gray-200 bg-white/70">
-              <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
+              <HorizontalScrollArea
+                ariaLabel="Desplazar productos"
+                barSize="sm"
+                wheelToHorizontal
+              >
+              <div className="flex w-max items-center gap-2">
                 <span className="text-xs font-medium text-gray-600 mr-1 whitespace-nowrap">Productos:</span>
                 <button
                   onClick={() => handleFilterChange({ ...filterOptions, propiedadInteres: undefined })}
@@ -941,6 +973,7 @@ export default function LeadsKanbanPage() {
                   </button>
                 )}
               </div>
+              </HorizontalScrollArea>
             </div>
           )}
 
@@ -1135,6 +1168,7 @@ export default function LeadsKanbanPage() {
                 }
               }}
               onLeadDeleted={handleLeadDeleted}
+              onColumnsReorder={handleReorderColumns}
             />
           </div>
         </div>

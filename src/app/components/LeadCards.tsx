@@ -3,6 +3,7 @@ import { Lead, Property, LeadStatus } from '../types';
 import { isPropertyMatchingLead } from '../services/matchingService';
 import { getAllProperties } from '../services/propertyService';
 import LeadDetailSidebar from './LeadDetailSidebar';
+import HorizontalScrollArea from './HorizontalScrollArea';
 import { canonicalEstado } from '../services/columnService';
 
 interface LeadCardsProps {
@@ -18,10 +19,17 @@ interface LeadCardsProps {
   isSelectionMode?: boolean;
   onSelectionModeChange?: (enabled: boolean) => void;
   onLeadDeleted?: (leadId: string) => void;
+  /**
+   * Reordenar columnas arrastrando el header. Recibe el nuevo orden de las columnas
+   * visibles (canónicas) y la columna que se movió. Sin esta prop no se puede arrastrar.
+   */
+  onColumnsReorder?: (nextVisibleOrder: string[], movedColumn: string) => void;
 }
 
 /** min-w-[240px] + gap-2 (8px) en el flex del tablero */
 const KANBAN_COLUMN_SCROLL_STEP = 248;
+/** Tipo propio en dataTransfer para no confundir el arrastre de columnas con el de leads. */
+const COLUMN_DRAG_TYPE = 'application/x-kanban-column';
 
 /** Cards que se renderizan por columna al inicio y en cada tanda al hacer scroll */
 const CARDS_PAGE_SIZE = 30;
@@ -59,10 +67,12 @@ const LoadMoreSentinel: React.FC<{ status: string; remaining: number; onShowMore
   );
 };
 
-const LeadCards: React.FC<LeadCardsProps> = ({ leads, onLeadStatusChange, onEditLead, visibleColumns, columnColors = {}, columnLabels = {}, onSelectionChange, selectedLeadIds: externalSelectedIds, isSelectionMode: externalIsSelectionMode, onSelectionModeChange, onLeadDeleted }) => {
+const LeadCards: React.FC<LeadCardsProps> = ({ leads, onLeadStatusChange, onEditLead, visibleColumns, columnColors = {}, columnLabels = {}, onSelectionChange, selectedLeadIds: externalSelectedIds, isSelectionMode: externalIsSelectionMode, onSelectionModeChange, onLeadDeleted, onColumnsReorder }) => {
   const [selectedLead, setSelectedLead] = useState<Lead | null>(null);
   const [showSidebar, setShowSidebar] = useState(false);
   const [isDraggingOver, setIsDraggingOver] = useState<Record<string, boolean>>({});
+  const [draggedColumn, setDraggedColumn] = useState<string | null>(null);
+  const [columnDropTarget, setColumnDropTarget] = useState<{ status: string; side: 'before' | 'after' } | null>(null);
   const [internalSelectedIds, setInternalSelectedIds] = useState<Set<string>>(new Set());
   const [internalIsSelectionMode, setInternalIsSelectionMode] = useState(false);
   
@@ -200,44 +210,6 @@ const LeadCards: React.FC<LeadCardsProps> = ({ leads, onLeadStatusChange, onEdit
     }
     return result;
   }, [statusOrder, groupedLeads]);
-
-  const boardScrollRef = useRef<HTMLDivElement | null>(null);
-  const [canScrollLeft, setCanScrollLeft] = useState(false);
-  const [canScrollRight, setCanScrollRight] = useState(false);
-
-  const updateScrollArrows = useCallback(() => {
-    const el = boardScrollRef.current;
-    if (!el) {
-      setCanScrollLeft(false);
-      setCanScrollRight(false);
-      return;
-    }
-    const { scrollLeft, scrollWidth, clientWidth } = el;
-    setCanScrollLeft(scrollLeft > 2);
-    setCanScrollRight(scrollLeft + clientWidth < scrollWidth - 2);
-  }, []);
-
-  useEffect(() => {
-    if (leads.length === 0) return;
-    const el = boardScrollRef.current;
-    if (!el) return;
-    updateScrollArrows();
-    const onScroll = () => updateScrollArrows();
-    el.addEventListener('scroll', onScroll, { passive: true });
-    const ro = new ResizeObserver(() => updateScrollArrows());
-    ro.observe(el);
-    return () => {
-      el.removeEventListener('scroll', onScroll);
-      ro.disconnect();
-    };
-  }, [leads.length, statusOrder.join('|'), updateScrollArrows]);
-
-  const scrollBoardByColumns = (direction: -1 | 1) => {
-    const el = boardScrollRef.current;
-    if (!el) return;
-    el.scrollBy({ left: direction * KANBAN_COLUMN_SCROLL_STEP, behavior: 'smooth' });
-    window.setTimeout(updateScrollArrows, 350);
-  };
 
   if (leads.length === 0) {
     return (
@@ -466,7 +438,53 @@ const LeadCards: React.FC<LeadCardsProps> = ({ leads, onLeadStatusChange, onEdit
     setIsDraggingOver(resetState);
   };
   
+  // --- Reordenar columnas arrastrando el header ---
+  const handleColumnDragStart = (e: React.DragEvent, status: string) => {
+    e.stopPropagation();
+    e.dataTransfer.setData(COLUMN_DRAG_TYPE, status);
+    e.dataTransfer.setData('text/plain', status); // Firefox no inicia el drag sin datos
+    e.dataTransfer.effectAllowed = 'move';
+    setDraggedColumn(status);
+  };
+
+  const resetColumnDrag = () => {
+    setDraggedColumn(null);
+    setColumnDropTarget(null);
+  };
+
+  const getDropSide = (e: React.DragEvent): 'before' | 'after' => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    return e.clientX < rect.left + rect.width / 2 ? 'before' : 'after';
+  };
+
+  const reorderColumns = (moved: string, target: string, side: 'before' | 'after') => {
+    if (!onColumnsReorder || moved === target) return;
+    const order = allColumnsToShow.filter(c => c !== moved);
+    let index = order.indexOf(target);
+    if (index === -1) return;
+    if (side === 'after') index += 1;
+    order.splice(index, 0, moved);
+    // Solo persistimos las visibles (+ la movida); las huérfanas no involucradas siguen al final.
+    const visibleSet = new Set(statusOrder);
+    const next = order.filter(c => visibleSet.has(c) || c === moved);
+    if (next.join('|') === statusOrder.join('|')) return;
+    onColumnsReorder(next, moved);
+  };
+
   const handleDragOver = (e: React.DragEvent, status: string) => {
+    if (draggedColumn) {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      if (status === draggedColumn) {
+        if (columnDropTarget) setColumnDropTarget(null);
+        return;
+      }
+      const side = getDropSide(e);
+      if (columnDropTarget?.status !== status || columnDropTarget.side !== side) {
+        setColumnDropTarget({ status, side });
+      }
+      return;
+    }
     e.preventDefault(); // Necesario para permitir soltar
     e.dataTransfer.dropEffect = 'move';
     
@@ -480,6 +498,7 @@ const LeadCards: React.FC<LeadCardsProps> = ({ leads, onLeadStatusChange, onEdit
   };
   
   const handleDragLeave = (e: React.DragEvent, status: string) => {
+    if (draggedColumn) return;
     setIsDraggingOver(prev => ({
       ...prev,
       [status]: false
@@ -488,6 +507,13 @@ const LeadCards: React.FC<LeadCardsProps> = ({ leads, onLeadStatusChange, onEdit
   
   const handleDrop = (e: React.DragEvent, targetStatus: string) => {
     e.preventDefault();
+
+    if (draggedColumn || e.dataTransfer.types.includes(COLUMN_DRAG_TYPE)) {
+      const moved = draggedColumn ?? e.dataTransfer.getData(COLUMN_DRAG_TYPE);
+      if (moved) reorderColumns(moved, targetStatus, getDropSide(e));
+      resetColumnDrag();
+      return;
+    }
     
     const leadId = e.dataTransfer.getData('leadId');
     const sourceStatus = e.dataTransfer.getData('sourceStatus');
@@ -609,35 +635,60 @@ const LeadCards: React.FC<LeadCardsProps> = ({ leads, onLeadStatusChange, onEdit
         </div>
       )}
       
-      <div className="flex w-full min-w-0 max-w-full items-start gap-1">
-        <button
-          type="button"
-          aria-label="Desplazar una columna a la izquierda (también podés usar scroll horizontal en el tablero)"
-          disabled={!canScrollLeft}
-          onClick={() => scrollBoardByColumns(-1)}
-          className="relative z-10 mt-1 flex h-7 w-5 shrink-0 items-center justify-center rounded border border-slate-200 bg-white text-slate-600 shadow-sm hover:bg-slate-50 disabled:pointer-events-none disabled:opacity-20"
-        >
-          <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
-          </svg>
-        </button>
-        <div className="min-w-0 flex-1 overflow-x-hidden">
-          <div
-            ref={boardScrollRef}
-            className="w-full min-w-0 max-w-full overflow-x-auto overflow-y-visible pb-2"
-          >
+      <HorizontalScrollArea
+        ariaLabel="Desplazar columnas del tablero"
+        scrollStep={KANBAN_COLUMN_SCROLL_STEP}
+        stickyBottomBar
+        dragToPan
+        autoScrollOnDrag
+        viewportClassName="pb-2"
+      >
           <div className="flex w-max min-w-max gap-2 pr-2">
           {allColumnsToShow.map((status, statusIdx) => (
             <div 
-              key={`kanban-col-${statusIdx}-${status}`} 
-              className="min-w-[240px] bg-slate-100 border-gray-400 rounded-xl flex flex-col"
+              key={`kanban-col-${status}`} 
+              className={`relative min-w-[240px] bg-slate-100 border-gray-400 rounded-xl flex flex-col transition-opacity ${
+                draggedColumn === status ? 'opacity-40' : ''
+              }`}
               onDragOver={(e) => handleDragOver(e, status)}
               onDragLeave={(e) => handleDragLeave(e, status)}
               onDrop={(e) => handleDrop(e, status)}
             >
-              {/* Header de la columna */}
-              <div className={`m-2 bg-white p-1.5 rounded-xl flex items-center justify-between`}>
-                <h3 className="text-xs font-semibold text-slate-700">
+              {/* Indicador de dónde cae la columna arrastrada */}
+              {columnDropTarget?.status === status && (
+                <div
+                  aria-hidden
+                  className={`pointer-events-none absolute inset-y-0 z-10 w-1 rounded-full bg-slate-700 ${
+                    columnDropTarget.side === 'before' ? '-left-[6px]' : '-right-[6px]'
+                  }`}
+                />
+              )}
+              {/* Header de la columna (arrastrable para reordenar) */}
+              <div
+                draggable={!!onColumnsReorder}
+                onDragStart={onColumnsReorder ? (e) => handleColumnDragStart(e, status) : undefined}
+                onDragEnd={onColumnsReorder ? resetColumnDrag : undefined}
+                title={onColumnsReorder ? 'Arrastrá para reordenar la columna' : undefined}
+                className={`group/colheader m-2 bg-white p-1.5 rounded-xl flex items-center justify-between ${
+                  onColumnsReorder ? 'cursor-grab active:cursor-grabbing' : ''
+                }`}
+              >
+                <h3 className="flex items-center gap-1 text-xs font-semibold text-slate-700">
+                  {onColumnsReorder && (
+                    <svg
+                      aria-hidden
+                      className="h-3.5 w-3.5 shrink-0 text-slate-300 transition-colors group-hover/colheader:text-slate-500"
+                      viewBox="0 0 24 24"
+                      fill="currentColor"
+                    >
+                      <circle cx="9" cy="6" r="1.6" />
+                      <circle cx="15" cy="6" r="1.6" />
+                      <circle cx="9" cy="12" r="1.6" />
+                      <circle cx="15" cy="12" r="1.6" />
+                      <circle cx="9" cy="18" r="1.6" />
+                      <circle cx="15" cy="18" r="1.6" />
+                    </svg>
+                  )}
                   {getStatusTitle(status)}
                 </h3>
                 <div className="flex items-center gap-2">
@@ -862,21 +913,8 @@ const LeadCards: React.FC<LeadCardsProps> = ({ leads, onLeadStatusChange, onEdit
               </div>
             </div>
           ))}
-        </div>
           </div>
-        </div>
-        <button
-          type="button"
-          aria-label="Desplazar una columna a la derecha (también podés usar scroll horizontal en el tablero)"
-          disabled={!canScrollRight}
-          onClick={() => scrollBoardByColumns(1)}
-          className="relative z-10 mt-1 flex h-7 w-5 shrink-0 items-center justify-center rounded border border-slate-200 bg-white text-slate-600 shadow-sm hover:bg-slate-50 disabled:pointer-events-none disabled:opacity-20"
-        >
-          <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
-          </svg>
-        </button>
-      </div>
+      </HorizontalScrollArea>
 
       {/* Sidebar de detalles usando el componente LeadDetailSidebar */}
       <LeadDetailSidebar
