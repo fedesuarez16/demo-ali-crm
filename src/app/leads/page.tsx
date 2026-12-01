@@ -25,6 +25,8 @@ import { exportLeadsToCSV } from '../utils/exportUtils';
 import { getKanbanColumns, saveKanbanColumns, saveColumnLabels, migrateColumnsFromLocalStorage, normalizeColumnName, canonicalEstado } from '../services/columnService';
 import { programarSeguimiento } from '../services/mensajeService';
 import { getPlantillas, type PlantillaSeguimiento } from '../services/plantillasService';
+import { getSeguimientosCiclo, indexarEspeciales, type Especiales, type SeguimientoCiclo } from '../services/seguimientoCicloService';
+import { seguimientoPorLead } from '../utils/seguimientoPipeline';
 import { Skeleton } from '@/components/ui/skeleton';
 import Link from 'next/link';
 
@@ -60,6 +62,24 @@ export default function LeadsKanbanPage() {
   const [showToqueSelector, setShowToqueSelector] = useState(false);
   // Plantillas genéricas (fuera del ciclo): su código se usa como "toque" en la cola
   const [plantillasGenericas, setPlantillasGenericas] = useState<PlantillaSeguimiento[]>([]);
+
+  // Pipeline de toques en las cards: fila de cola_seguimientos por lead
+  const [seguimientosPorLead, setSeguimientosPorLead] = useState<Map<string, SeguimientoCiclo>>(new Map());
+  const [especiales, setEspeciales] = useState<Especiales>(new Map());
+
+  const cargarSeguimientos = useCallback(async () => {
+    try {
+      const { filas, plantillas } = await getSeguimientosCiclo();
+      setSeguimientosPorLead(seguimientoPorLead(filas));
+      setEspeciales(indexarEspeciales(plantillas));
+    } catch (e) {
+      console.error('Error cargando seguimientos para las cards:', e);
+    }
+  }, []);
+
+  useEffect(() => {
+    cargarSeguimientos();
+  }, [cargarSeguimientos]);
 
   useEffect(() => {
     if (!showToqueSelector) return;
@@ -372,8 +392,8 @@ export default function LeadsKanbanPage() {
       setShowToqueSelector(false);
       setSelectedToque(1);
       
-      // Recargar leads para actualizar los contadores
-      const allLeads = await getAllLeads();
+      // Recargar leads y el pipeline de toques para actualizar las cards
+      const [allLeads] = await Promise.all([getAllLeads(), cargarSeguimientos()]);
       setLeads(allLeads);
     } catch (error) {
       console.error('Error agregando leads a seguimientos:', error);
@@ -1169,6 +1189,8 @@ export default function LeadsKanbanPage() {
               }}
               onLeadDeleted={handleLeadDeleted}
               onColumnsReorder={handleReorderColumns}
+              seguimientos={seguimientosPorLead}
+              especiales={especiales}
             />
           </div>
         </div>

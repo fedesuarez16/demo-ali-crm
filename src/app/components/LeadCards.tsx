@@ -5,6 +5,8 @@ import { getAllProperties } from '../services/propertyService';
 import LeadDetailSidebar from './LeadDetailSidebar';
 import HorizontalScrollArea from './HorizontalScrollArea';
 import { canonicalEstado } from '../services/columnService';
+import type { Especiales, SeguimientoCiclo } from '../services/seguimientoCicloService';
+import { armarPipeline, textoSiguiente } from '../utils/seguimientoPipeline';
 
 interface LeadCardsProps {
   leads: Lead[];
@@ -24,7 +26,18 @@ interface LeadCardsProps {
    * visibles (canónicas) y la columna que se movió. Sin esta prop no se puede arrastrar.
    */
   onColumnsReorder?: (nextVisibleOrder: string[], movedColumn: string) => void;
+  /** Fila de cola_seguimientos por Lead.id, para dibujar el pipeline de toques en la card. */
+  seguimientos?: Map<string, SeguimientoCiclo>;
+  /** Plantillas especiales indexadas por código (toques fuera del ciclo). */
+  especiales?: Especiales;
 }
+
+const COLOR_SIGUIENTE: Record<string, string> = {
+  vencido: 'text-amber-700',
+  error: 'text-red-600',
+  sin_plantilla: 'text-red-600',
+  en_pausa: 'text-gray-400',
+};
 
 /** min-w-[240px] + gap-2 (8px) en el flex del tablero */
 const KANBAN_COLUMN_SCROLL_STEP = 248;
@@ -67,7 +80,7 @@ const LoadMoreSentinel: React.FC<{ status: string; remaining: number; onShowMore
   );
 };
 
-const LeadCards: React.FC<LeadCardsProps> = ({ leads, onLeadStatusChange, onEditLead, visibleColumns, columnColors = {}, columnLabels = {}, onSelectionChange, selectedLeadIds: externalSelectedIds, isSelectionMode: externalIsSelectionMode, onSelectionModeChange, onLeadDeleted, onColumnsReorder }) => {
+const LeadCards: React.FC<LeadCardsProps> = ({ leads, onLeadStatusChange, onEditLead, visibleColumns, columnColors = {}, columnLabels = {}, onSelectionChange, selectedLeadIds: externalSelectedIds, isSelectionMode: externalIsSelectionMode, onSelectionModeChange, onLeadDeleted, onColumnsReorder, seguimientos, especiales }) => {
   const [selectedLead, setSelectedLead] = useState<Lead | null>(null);
   const [showSidebar, setShowSidebar] = useState(false);
   const [isDraggingOver, setIsDraggingOver] = useState<Record<string, boolean>>({});
@@ -871,6 +884,41 @@ const LeadCards: React.FC<LeadCardsProps> = ({ leads, onLeadStatusChange, onEdit
                                   </span>
                                 )}
                               </div>
+                              {(() => {
+                                const pipeline = seguimientos && armarPipeline(seguimientos.get(String(lead.id)), especiales ?? new Map());
+                                if (!pipeline) return null;
+                                const { siguiente } = pipeline;
+                                return (
+                                  <div className="space-y-0.5" title={pipeline.pasos.map((p) => `${p.etiqueta}: ${p.estado}`).join(' · ')}>
+                                    <div className="flex gap-0.5">
+                                      {pipeline.pasos.map((p) => (
+                                        <span
+                                          key={p.toque}
+                                          className={`h-1 flex-1 rounded-full ${
+                                            p.estado === 'enviado'
+                                              ? 'bg-indigo-500'
+                                              : p.estado === 'siguiente'
+                                                ? 'bg-indigo-200 ring-1 ring-indigo-400'
+                                                : 'bg-slate-200'
+                                          }`}
+                                        />
+                                      ))}
+                                    </div>
+                                    <div className="flex items-center justify-between gap-1 text-[9px] leading-none">
+                                      <span className="text-slate-500 truncate">
+                                        {pipeline.ultimoEnviado ? `✓ ${pipeline.ultimoEnviado}` : 'Sin enviar'}
+                                      </span>
+                                      {siguiente ? (
+                                        <span className={`truncate font-medium ${COLOR_SIGUIENTE[siguiente.estado] ?? 'text-indigo-700'}`}>
+                                          → {textoSiguiente(siguiente)}
+                                        </span>
+                                      ) : (
+                                        <span className="text-emerald-600 font-medium">Ciclo completo</span>
+                                      )}
+                                    </div>
+                                  </div>
+                                );
+                              })()}
                               <div className="h-px bg-slate-100"></div>
                               <div className="text-[10px] text-gray-600 space-y-1">
                                 <div className="flex items-center">
