@@ -9,12 +9,34 @@ export interface SiguienteToque {
   especial: boolean;
 }
 
+/** Toque genérico (fuera del ciclo): programado para salir o ya enviado. */
+export interface ToqueEspecial {
+  etiqueta: string;
+  estado: 'programado' | 'enviado';
+  /** Programado: cuándo sale. Enviado: cuándo salió. */
+  fecha: Date | null;
+  /** Estado de la fila mientras está programado (en pausa, sin plantilla...); null si ya salió. */
+  estadoSeguimiento: EstadoSeguimiento | null;
+}
+
 export interface PipelineSeguimiento {
   /** Los 8 toques del ciclo, en orden. */
   pasos: { toque: number; etiqueta: string; estado: EstadoPaso }[];
   ultimoEnviado: string | null;
   siguiente: SiguienteToque | null;
+  especial: ToqueEspecial | null;
 }
+
+const armarEspecial = (fila: SeguimientoCiclo, especiales: Especiales, completado: boolean): ToqueEspecial | null => {
+  const programado = !completado ? especiales.get(fila.seguimientosCount) : undefined;
+  if (programado) {
+    return { etiqueta: programado.nombre, estado: 'programado', fecha: fila.fechaProgramada, estadoSeguimiento: fila.estado };
+  }
+  const enviado = fila.ultimoEspecial != null ? especiales.get(fila.ultimoEspecial) : undefined;
+  return enviado
+    ? { etiqueta: enviado.nombre, estado: 'enviado', fecha: fila.ultimoEspecialAt, estadoSeguimiento: null }
+    : null;
+};
 
 /**
  * Pipeline de toques para la card del lead, a partir de su fila en cola_seguimientos.
@@ -45,6 +67,7 @@ export const armarPipeline = (
     siguiente: paso && !completado
       ? { etiqueta: paso.etiqueta, fecha: fila.fechaProgramada, estado: fila.estado, especial: paso.especial }
       : null,
+    especial: armarEspecial(fila, especiales, completado),
   };
 };
 
@@ -63,6 +86,16 @@ export const seguimientoPorLead = (filas: SeguimientoCiclo[]): Map<string, Segui
 };
 
 const DIA_MS = 86_400_000;
+
+const dos = (n: number) => String(n).padStart(2, '0');
+/** dd/mm en hora local (es-AR en ICU no respeta '2-digit' en el día). */
+const fechaCorta = (d: Date) => `${dos(d.getDate())}/${dos(d.getMonth() + 1)}`;
+
+/** Texto del chip del genérico: "Baja de valor · en 2 d" (programado) o "✓ Baja de valor · 01/12" (enviado). */
+export const textoEspecial = (e: ToqueEspecial, ahora: Date = new Date()): string => {
+  if (e.estado === 'enviado') return `✓ ${e.etiqueta}${e.fecha ? ` · ${fechaCorta(e.fecha)}` : ''}`;
+  return textoSiguiente({ etiqueta: e.etiqueta, fecha: e.fecha, estado: e.estadoSeguimiento ?? 'programado', especial: true }, ahora);
+};
 
 /** Texto corto del próximo toque para la card: "T3 · en 7 d", "T3 · hoy", "T3 · en pausa". */
 export const textoSiguiente = (s: SiguienteToque, ahora: Date = new Date()): string => {

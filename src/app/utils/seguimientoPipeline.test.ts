@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { armarPipeline, seguimientoPorLead, textoSiguiente } from './seguimientoPipeline';
+import { armarPipeline, seguimientoPorLead, textoEspecial, textoSiguiente } from './seguimientoPipeline';
 import type { SeguimientoCiclo, Especiales } from '../services/seguimientoCicloService';
 import type { PlantillaSeguimiento } from '../services/plantillasService';
 
@@ -16,6 +16,8 @@ const fila = (over: Partial<SeguimientoCiclo>): SeguimientoCiclo => ({
   fechaProgramada: new Date('2026-12-01T12:00:00Z'),
   enviadoAt: null,
   conversacionId: null,
+  ultimoEspecial: null,
+  ultimoEspecialAt: null,
   estado: 'programado',
   ...over,
 });
@@ -65,6 +67,38 @@ describe('armarPipeline', () => {
     expect(estados(p).every((e) => e === 'pendiente')).toBe(true);
   });
 
+  it('genérico programado: chip en estado programado con la fecha del envío', () => {
+    const fecha = new Date('2026-12-05T12:00:00Z');
+    const p = armarPipeline(fila({ seguimientosCount: 300, proximoToque: 300, fechaProgramada: fecha }), conEspecial)!;
+    expect(p.especial).toEqual({ etiqueta: 'Baja de valor', estado: 'programado', fecha, estadoSeguimiento: 'programado' });
+  });
+
+  it('genérico ya enviado: el workflow volvió al ciclo y queda registrado como enviado', () => {
+    const at = new Date('2026-12-01T15:00:00Z');
+    const p = armarPipeline(
+      fila({ seguimientosCount: 3, proximoToque: 4, ultimoEspecial: 300, ultimoEspecialAt: at }),
+      conEspecial,
+    )!;
+    expect(p.especial).toMatchObject({ etiqueta: 'Baja de valor', estado: 'enviado', fecha: at });
+  });
+
+  it('genérico programado gana sobre uno enviado antes', () => {
+    const p = armarPipeline(
+      fila({ seguimientosCount: 300, proximoToque: 300, ultimoEspecial: 300, ultimoEspecialAt: new Date() }),
+      conEspecial,
+    )!;
+    expect(p.especial?.estado).toBe('programado');
+  });
+
+  it('sin genérico programado ni enviado no hay chip', () => {
+    expect(armarPipeline(fila({ seguimientosCount: 2, proximoToque: 3 }), conEspecial)!.especial).toBeNull();
+  });
+
+  it('enviado con una plantilla que ya no existe: no hay chip', () => {
+    const p = armarPipeline(fila({ seguimientosCount: 3, ultimoEspecial: 999, ultimoEspecialAt: new Date() }), conEspecial)!;
+    expect(p.especial).toBeNull();
+  });
+
   it('contador heredado fuera de ciclo: no hay pipeline', () => {
     expect(
       armarPipeline(fila({ seguimientosCount: 100, proximoToque: null, estado: 'fuera_de_ciclo' }), sinEspeciales),
@@ -96,5 +130,19 @@ describe('textoSiguiente', () => {
   });
   it('en pausa lo dice', () => {
     expect(textoSiguiente({ etiqueta: 'T3', fecha: null, estado: 'en_pausa', especial: false }, ahora)).toBe('T3 · en pausa');
+  });
+});
+
+describe('textoEspecial', () => {
+  const ahora = new Date('2026-12-04T12:00:00Z');
+  it('programado dice cuándo sale', () => {
+    const fecha = new Date('2026-12-06T12:00:00Z');
+    expect(textoEspecial({ etiqueta: 'Baja de valor', estado: 'programado', fecha, estadoSeguimiento: 'programado' }, ahora))
+      .toBe('Baja de valor · en 2 d');
+  });
+  it('enviado lleva ✓ y la fecha', () => {
+    const fecha = new Date('2026-12-01T15:00:00Z');
+    expect(textoEspecial({ etiqueta: 'Baja de valor', estado: 'enviado', fecha, estadoSeguimiento: null }, ahora))
+      .toBe('✓ Baja de valor · 01/12');
   });
 });

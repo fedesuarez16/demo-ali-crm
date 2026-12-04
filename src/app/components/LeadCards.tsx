@@ -6,7 +6,7 @@ import LeadDetailSidebar from './LeadDetailSidebar';
 import HorizontalScrollArea from './HorizontalScrollArea';
 import { canonicalEstado } from '../services/columnService';
 import type { Especiales, SeguimientoCiclo } from '../services/seguimientoCicloService';
-import { armarPipeline, textoSiguiente } from '../utils/seguimientoPipeline';
+import { armarPipeline, textoEspecial, textoSiguiente } from '../utils/seguimientoPipeline';
 
 interface LeadCardsProps {
   leads: Lead[];
@@ -887,7 +887,7 @@ const LeadCards: React.FC<LeadCardsProps> = ({ leads, onLeadStatusChange, onEdit
                               {(() => {
                                 const pipeline = seguimientos && armarPipeline(seguimientos.get(String(lead.id)), especiales ?? new Map());
                                 if (!pipeline) return null;
-                                const { siguiente } = pipeline;
+                                const { siguiente, especial } = pipeline;
                                 return (
                                   <div className="space-y-0.5" title={pipeline.pasos.map((p) => `${p.etiqueta}: ${p.estado}`).join(' · ')}>
                                     <div className="flex gap-0.5">
@@ -908,7 +908,7 @@ const LeadCards: React.FC<LeadCardsProps> = ({ leads, onLeadStatusChange, onEdit
                                       <span className="text-slate-500 truncate">
                                         {pipeline.ultimoEnviado ? `✓ ${pipeline.ultimoEnviado}` : 'Sin enviar'}
                                       </span>
-                                      {siguiente ? (
+                                      {siguiente?.especial ? null : siguiente ? (
                                         <span className={`truncate font-medium ${COLOR_SIGUIENTE[siguiente.estado] ?? 'text-indigo-700'}`}>
                                           → {textoSiguiente(siguiente)}
                                         </span>
@@ -916,6 +916,18 @@ const LeadCards: React.FC<LeadCardsProps> = ({ leads, onLeadStatusChange, onEdit
                                         <span className="text-emerald-600 font-medium">Ciclo completo</span>
                                       )}
                                     </div>
+                                    {especial && (
+                                      <div
+                                        className={`inline-flex max-w-full items-center rounded px-1.5 py-0.5 text-[9px] leading-none font-medium ${
+                                          especial.estado === 'enviado'
+                                            ? 'bg-violet-600 text-white'
+                                            : 'bg-slate-100 text-slate-400 border border-dashed border-slate-300'
+                                        }`}
+                                        title={especial.estado === 'enviado' ? 'Seguimiento genérico enviado' : 'Seguimiento genérico programado'}
+                                      >
+                                        <span className="truncate">{textoEspecial(especial)}</span>
+                                      </div>
+                                    )}
                                   </div>
                                 );
                               })()}

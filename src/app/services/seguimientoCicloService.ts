@@ -92,6 +92,9 @@ export interface SeguimientoCiclo {
   enviadoAt: Date | null;
   conversacionId: number | null;
   estado: EstadoSeguimiento;
+  /** Código del último toque genérico ENVIADO (lo registra un trigger en la base) y cuándo salió. */
+  ultimoEspecial: number | null;
+  ultimoEspecialAt: Date | null;
 }
 
 const last10 = (raw: string | null | undefined) => String(raw ?? '').replace(/\D/g, '').slice(-10);
@@ -146,7 +149,7 @@ function clasificar(
  */
 export const getSeguimientosCiclo = async (): Promise<{ filas: SeguimientoCiclo[]; plantillas: PlantillaSeguimiento[] }> => {
   const [filas, leads, plantillas] = await Promise.all([
-    fetchAll<any>('cola_seguimientos', 'id, remote_jid, estado, seguimientos_count, fecha_programada, enviado_at, chatwoot_conversation_id'),
+    fetchAll<any>('cola_seguimientos', 'id, remote_jid, estado, seguimientos_count, fecha_programada, enviado_at, chatwoot_conversation_id, ultimo_especial, ultimo_especial_at'),
     fetchAll<any>('leads', 'id, nombre, whatsapp_id, estado'),
     getPlantillas(),
   ]);
@@ -184,6 +187,8 @@ export const getSeguimientosCiclo = async (): Promise<{ filas: SeguimientoCiclo[
         enviadoAt: parseUtc(f.enviado_at),
         conversacionId: f.chatwoot_conversation_id ?? null,
         estado: clasificar(estadoFila, count, fecha, lead?.estado ?? null, ahora, especiales),
+        ultimoEspecial: f.ultimo_especial ?? null,
+        ultimoEspecialAt: parseUtc(f.ultimo_especial_at),
       };
     });
   return { filas: resultado, plantillas };
