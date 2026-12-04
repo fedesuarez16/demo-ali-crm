@@ -1,0 +1,104 @@
+{
+  "id": "OqrMY7feDxGtGgNY",
+  "name": "Team ali - actividad",
+  "description": null,
+  "active": true,
+  "activeVersionId": "f0b3a396-fe3a-4467-8219-476d9bb9fbc6",
+  "createdAt": "2026-11-25T02:01:22.620Z",
+  "updatedAt": "2026-11-25T02:01:29.385Z",
+  "isArchived": false,
+  "versionId": "f0b3a396-fe3a-4467-8219-476d9bb9fbc6",
+  "versionCounter": 2,
+  "sourceWorkflowId": null,
+  "triggerCount": 1,
+  "nodes": [
+    {
+      "id": "a1c0e001-0000-4000-8000-000000000001",
+      "name": "Webhook Chatwoot (message_created)",
+      "webhookId": "7d3f2a10-actividad-chatwoot-0001",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "actividad-chatwoot",
+        "responseMode": "onReceived",
+        "options": {}
+      }
+    },
+    {
+      "id": "a1c0e001-0000-4000-8000-000000000002",
+      "name": "Clasificar mensaje",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Seguimientos inteligentes: registra quién habló último por lead. Sin IA.\n// cliente = entrante | bot = saliente del Agent Bot de Chatwoot \"Maga (bot n8n)\" (sender.type agent_bot)\n// | asesor = resto de salientes (celular via echo, Chatwoot UI, CRM).\n// Chatwoot descarta content_attributes custom: por eso se usa la identidad del remitente.\n// Notas privadas: solo cuentan si las creó el bot (registro de seguimientos); las de humanos se ignoran.\nconst out = [];\nfor (const item of $input.all()) {\n  const b = item.json.body || {};\n  if (b.event !== 'message_created') continue;\n\n  const tipo = b.message_type; // 'incoming' | 'outgoing' | 'activity' | 'template' (o 0/1/2/3)\n  const esEntrante = tipo === 'incoming' || tipo === 0;\n  const esSaliente = tipo === 'outgoing' || tipo === 1 || tipo === 'template' || tipo === 3;\n  if (!esEntrante && !esSaliente) continue;\n\n  const origenBot = String((b.sender && b.sender.type) || '').toLowerCase().replace(/_/g, '') === 'agentbot';\n  if (b.private && !origenBot) continue;\n\n  const conv = b.conversation || {};\n  const telefono = (conv.meta && conv.meta.sender && conv.meta.sender.phone_number)\n    || (conv.contact_inbox && conv.contact_inbox.source_id)\n    || (esEntrante && b.sender && b.sender.phone_number)\n    || '';\n  const digitos = String(telefono).replace(/\\D/g, '');\n  if (digitos.length < 10) continue;\n\n  out.push({ json: {\n    telefono: digitos,\n    emisor: esEntrante ? 'cliente' : (origenBot ? 'bot' : 'asesor'),\n    at: b.created_at || new Date().toISOString(),\n    conversation_id: conv.id || null,\n    message_id: b.id || null,\n  }});\n}\nreturn out;"
+      }
+    },
+    {
+      "id": "a1c0e001-0000-4000-8000-000000000003",
+      "name": "Registrar actividad",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select public.registrar_actividad_lead($1, $2, $3::timestamptz) as leads_actualizados;",
+        "options": {
+          "queryReplacement": "={{ [$json.telefono, $json.emisor, $json.at] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "YT3mNrhEyWrQj9o3",
+          "name": "Postgres account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook Chatwoot (message_created)": {
+      "main": [
+        [
+          {
+            "node": "Clasificar mensaje",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clasificar mensaje": {
+      "main": [
+        [
+          {
+            "node": "Registrar actividad",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "nodeGroups": [],
+  "settings": {
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "pinData": null,
+  "meta": null,
+  "tags": [],
+  "parentFolder": null
+}

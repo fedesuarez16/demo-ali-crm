@@ -13,7 +13,7 @@
           "interval": [
             {
               "field": "cronExpression",
-              "expression": "*/3 15-20 * * *"
+              "expression": "*/3 9-15 * * *"
             }
           ]
         }
@@ -189,15 +189,7 @@
         "url": "=https://mia-chatwoot.w9weud.easypanel.host/api/v1/accounts/2/conversations/{{ $('Code - Verificar si hay items').item.json.conversation_id }}/messages",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
-        "sendHeaders": true,
-        "headerParameters": {
-          "parameters": [
-            {
-              "name": "api_access_token",
-              "value": "axxJevEaPpRy4VJTfHS93LQr"
-            }
-          ]
-        },
+        "sendHeaders": false,
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={\n  \"content\": {{ JSON.stringify($('RAG Agent1').item.json.output) }},\n  \"message_type\": \"outgoing\",\n  \"private\": false\n}",
@@ -213,8 +205,8 @@
       "name": "HTTP Request1",
       "credentials": {
         "httpHeaderAuth": {
-          "id": "Xfa8MNHwcRpVe1r7",
-          "name": "Header Auth account"
+          "id": "Qcyf1lyL0XYz2aDY",
+          "name": "Chatwoot - Maga bot n8n"
         }
       },
       "onError": "continueRegularOutput"
@@ -600,15 +592,7 @@
         "url": "=https://mia-chatwoot.w9weud.easypanel.host/api/v1/accounts/2/conversations/{{ $('Code - Verificar si hay items').item.json.conversation_id }}/messages",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
-        "sendHeaders": true,
-        "headerParameters": {
-          "parameters": [
-            {
-              "name": "api_access_token",
-              "value": "axxJevEaPpRy4VJTfHS93LQr"
-            }
-          ]
-        },
+        "sendHeaders": false,
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={\n  \"content\": \"Hola! Solo paso a confirmar si seguís interesado/a. A veces los tiempos corren y se nos escapan oportunidades... cualquier duda que tengas, contá conmigo\",\n  \"message_type\": \"outgoing\",\n  \"private\": true\n}",
@@ -624,8 +608,8 @@
       "name": "HTTP Request",
       "credentials": {
         "httpHeaderAuth": {
-          "id": "Xfa8MNHwcRpVe1r7",
-          "name": "Header Auth account"
+          "id": "Qcyf1lyL0XYz2aDY",
+          "name": "Chatwoot - Maga bot n8n"
         }
       }
     },
@@ -699,15 +683,7 @@
         "url": "=https://mia-chatwoot.w9weud.easypanel.host/api/v1/accounts/2/conversations/{{ $('Code - Verificar si hay items').item.json.conversation_id }}/messages",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
-        "sendHeaders": true,
-        "headerParameters": {
-          "parameters": [
-            {
-              "name": "api_access_token",
-              "value": "axxJevEaPpRy4VJTfHS93LQr"
-            }
-          ]
-        },
+        "sendHeaders": false,
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={\n  \"content\": \"Hola 👋 Solo para asegurarme que recibiste bien todo. Si la info te sirvió y querés avanzar, coordinamos cuando te quede cómodo. Si no es lo que buscabas, decime y te afino la búsqueda.\",\n  \"message_type\": \"outgoing\",\n  \"private\": true\n}",
@@ -723,8 +699,8 @@
       "name": "HTTP Request2",
       "credentials": {
         "httpHeaderAuth": {
-          "id": "Xfa8MNHwcRpVe1r7",
-          "name": "Header Auth account"
+          "id": "Qcyf1lyL0XYz2aDY",
+          "name": "Chatwoot - Maga bot n8n"
         }
       },
       "onError": "continueRegularOutput"
@@ -799,15 +775,7 @@
         "url": "=https://mia-chatwoot.w9weud.easypanel.host/api/v1/accounts/2/conversations/{{ $('Code - Verificar si hay items').item.json.conversation_id }}/messages",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
-        "sendHeaders": true,
-        "headerParameters": {
-          "parameters": [
-            {
-              "name": "api_access_token",
-              "value": "axxJevEaPpRy4VJTfHS93LQr"
-            }
-          ]
-        },
+        "sendHeaders": false,
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={\n  \"content\": \"¡Buenas! Consulto para saber si esta propiedad sigue en tu radar. Varias consultas aparecieron esta semana, avisame si querés reservar día para verla 😉\",\n  \"message_type\": \"outgoing\",\n  \"private\": true\n}",
@@ -823,8 +791,8 @@
       "name": "HTTP Request3",
       "credentials": {
         "httpHeaderAuth": {
-          "id": "Xfa8MNHwcRpVe1r7",
-          "name": "Header Auth account"
+          "id": "Qcyf1lyL0XYz2aDY",
+          "name": "Chatwoot - Maga bot n8n"
         }
       },
       "onError": "continueRegularOutput"
@@ -899,15 +867,7 @@
         "url": "=https://mia-chatwoot.w9weud.easypanel.host/api/v1/accounts/2/conversations/{{ $('Code - Verificar si hay items').item.json.conversation_id }}/messages",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
-        "sendHeaders": true,
-        "headerParameters": {
-          "parameters": [
-            {
-              "name": "api_access_token",
-              "value": "axxJevEaPpRy4VJTfHS93LQr"
-            }
-          ]
-        },
+        "sendHeaders": false,
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={\n  \"content\": \"Hola 👋 ¿Cómo va? Hace un mes te compartí la info. Contame si seguís buscando —tengo movimientos nuevos en cartera que quizás te cierren más.\",\n  \"message_type\": \"outgoing\",\n  \"private\": true\n}",
@@ -923,8 +883,8 @@
       "name": "HTTP Request4",
       "credentials": {
         "httpHeaderAuth": {
-          "id": "Xfa8MNHwcRpVe1r7",
-          "name": "Header Auth account"
+          "id": "Qcyf1lyL0XYz2aDY",
+          "name": "Chatwoot - Maga bot n8n"
         }
       },
       "onError": "continueRegularOutput"
@@ -1001,15 +961,7 @@
         "url": "=https://mia-chatwoot.w9weud.easypanel.host/api/v1/accounts/2/conversations/{{ $json.chatwoot_conversation_id }}/messages",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
-        "sendHeaders": true,
-        "headerParameters": {
-          "parameters": [
-            {
-              "name": "api_access_token",
-              "value": "axxJevEaPpRy4VJTfHS93LQr"
-            }
-          ]
-        },
+        "sendHeaders": false,
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={\n  \"content\": \"Hola! Solo paso a confirmar si seguís interesado/a. A veces los tiempos corren y se nos escapan oportunidades... cualquier duda que tengas, contá conmigo\",\n  \"message_type\": \"outgoing\",\n  \"private\": true\n}",
@@ -1025,8 +977,8 @@
       "name": "HTTP Request5",
       "credentials": {
         "httpHeaderAuth": {
-          "id": "Xfa8MNHwcRpVe1r7",
-          "name": "Header Auth account"
+          "id": "Qcyf1lyL0XYz2aDY",
+          "name": "Chatwoot - Maga bot n8n"
         }
       },
       "onError": "continueRegularOutput"
@@ -1101,15 +1053,7 @@
         "url": "=https://mia-chatwoot.w9weud.easypanel.host/api/v1/accounts/2/conversations/{{ $('SQL - Cancelar Seguimiento1').item.json.chatwoot_conversation_id }}/messages",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
-        "sendHeaders": true,
-        "headerParameters": {
-          "parameters": [
-            {
-              "name": "api_access_token",
-              "value": "axxJevEaPpRy4VJTfHS93LQr"
-            }
-          ]
-        },
+        "sendHeaders": false,
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={\n  \"content\": \"¡Buenas! Tercer seguimiento del ciclo tibio enviado. Consultamos si la propiedad sigue en sus planes 😊\",\n  \"message_type\": \"outgoing\",\n  \"private\": true\n}",
@@ -1125,8 +1069,8 @@
       "name": "HTTP Request6",
       "credentials": {
         "httpHeaderAuth": {
-          "id": "Xfa8MNHwcRpVe1r7",
-          "name": "Header Auth account"
+          "id": "Qcyf1lyL0XYz2aDY",
+          "name": "Chatwoot - Maga bot n8n"
         }
       },
       "onError": "continueRegularOutput"
@@ -1201,15 +1145,7 @@
         "url": "=https://mia-chatwoot.w9weud.easypanel.host/api/v1/accounts/2/conversations/{{ $('SQL - Cancelar Seguimiento1').item.json.chatwoot_conversation_id }}/messages",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
-        "sendHeaders": true,
-        "headerParameters": {
-          "parameters": [
-            {
-              "name": "api_access_token",
-              "value": "axxJevEaPpRy4VJTfHS93LQr"
-            }
-          ]
-        },
+        "sendHeaders": false,
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={\n  \"content\": \"Hola 👋 Cuarto seguimiento del ciclo tibio enviado. Recordamos que estamos disponibles para cualquier consulta.\",\n  \"message_type\": \"outgoing\",\n  \"private\": true\n}",
@@ -1225,8 +1161,8 @@
       "name": "HTTP Request7",
       "credentials": {
         "httpHeaderAuth": {
-          "id": "Xfa8MNHwcRpVe1r7",
-          "name": "Header Auth account"
+          "id": "Qcyf1lyL0XYz2aDY",
+          "name": "Chatwoot - Maga bot n8n"
         }
       },
       "onError": "continueRegularOutput"
@@ -1301,15 +1237,7 @@
         "url": "=https://mia-chatwoot.w9weud.easypanel.host/api/v1/accounts/2/conversations/{{ $('SQL - Cancelar Seguimiento1').item.json.chatwoot_conversation_id }}/messages",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
-        "sendHeaders": true,
-        "headerParameters": {
-          "parameters": [
-            {
-              "name": "api_access_token",
-              "value": "axxJevEaPpRy4VJTfHS93LQr"
-            }
-          ]
-        },
+        "sendHeaders": false,
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={\n  \"content\": \"Hola! Quinto seguimiento del ciclo tibio enviado. Último contacto del ciclo activo.\",\n  \"message_type\": \"outgoing\",\n  \"private\": true\n}",
@@ -1325,8 +1253,8 @@
       "name": "HTTP Request8",
       "credentials": {
         "httpHeaderAuth": {
-          "id": "Xfa8MNHwcRpVe1r7",
-          "name": "Header Auth account"
+          "id": "Qcyf1lyL0XYz2aDY",
+          "name": "Chatwoot - Maga bot n8n"
         }
       },
       "onError": "continueRegularOutput"
@@ -1570,7 +1498,7 @@
           "interval": [
             {
               "field": "cronExpression",
-              "expression": "*/1 14-21 * * *"
+              "expression": "*/1 9-15 * * *"
             }
           ]
         }
@@ -1646,19 +1574,13 @@
       "parameters": {
         "method": "POST",
         "url": "=https://mia-chatwoot.w9weud.easypanel.host/api/v1/accounts/2/conversations/{{ $json.id }}/messages",
-        "sendHeaders": true,
-        "headerParameters": {
-          "parameters": [
-            {
-              "name": "api_access_token",
-              "value": "axxJevEaPpRy4VJTfHS93LQr"
-            }
-          ]
-        },
+        "sendHeaders": false,
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={\n  \"content\": \"Hola! ¿Cómo estás? Soy Maga, asistente del equipo de Andrés Alí en RE/MAX Diagonal II 😊 Estoy retomando tu consulta para poder darte un servicio más personalizado. ¿Tu búsqueda sigue activa o ya resolviste? Si aún estás en búsqueda, contame qué estás necesitando hoy y el presupuesto que manejás, así te acompaño con opciones concretas.\",\n  \"message_type\": \"outgoing\",\n  \"private\": true\n}",
-        "options": {}
+        "options": {},
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
       },
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -1668,7 +1590,13 @@
       ],
       "id": "928d6833-8847-492a-a303-8cde81584c5f",
       "name": "Chatwoot - Postear Mensaje",
-      "onError": "continueErrorOutput"
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "Qcyf1lyL0XYz2aDY",
+          "name": "Chatwoot - Maga bot n8n"
+        }
+      }
     },
     {
       "parameters": {
@@ -1761,15 +1689,7 @@
         "url": "=https://mia-chatwoot.w9weud.easypanel.host/api/v1/accounts/2/conversations/{{ $('Code - Verificar si hay items').item.json.conversation_id }}/messages",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
-        "sendHeaders": true,
-        "headerParameters": {
-          "parameters": [
-            {
-              "name": "api_access_token",
-              "value": "axxJevEaPpRy4VJTfHS93LQr"
-            }
-          ]
-        },
+        "sendHeaders": false,
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={\n  \"content\": \"Hola! Solo paso a confirmar si seguís interesado/a. A veces los tiempos corren y se nos escapan oportunidades... cualquier duda que tengas, contá conmigo\",\n  \"message_type\": \"outgoing\",\n  \"private\": true\n}",
@@ -1785,8 +1705,8 @@
       "name": "HTTP Request9",
       "credentials": {
         "httpHeaderAuth": {
-          "id": "Xfa8MNHwcRpVe1r7",
-          "name": "Header Auth account"
+          "id": "Qcyf1lyL0XYz2aDY",
+          "name": "Chatwoot - Maga bot n8n"
         }
       }
     },
@@ -2114,15 +2034,7 @@
         "url": "=https://mia-chatwoot.w9weud.easypanel.host/api/v1/accounts/2/conversations/{{ $('Code - Verificar si hay items').item.json.conversation_id }}/messages",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
-        "sendHeaders": true,
-        "headerParameters": {
-          "parameters": [
-            {
-              "name": "api_access_token",
-              "value": "axxJevEaPpRy4VJTfHS93LQr"
-            }
-          ]
-        },
+        "sendHeaders": false,
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "{\n  \"content\": \"Hola, \\u00bfc\\u00f3mo est\\u00e1s? \\ud83d\\ude0a\\nTe escribo porque la propiedad que hab\\u00edas consultado tuvo una modificaci\\u00f3n de valor y pens\\u00e9 en vos autom\\u00e1ticamente.\\n\\nQuer\\u00eda saber si segu\\u00eds con inter\\u00e9s o todav\\u00eda est\\u00e1s buscando algo en esa l\\u00ednea, as\\u00ed puedo enviarte la informaci\\u00f3n actualizada.\\n\\nMaga | Team Ali | Remax City Bell\",\n  \"message_type\": \"outgoing\",\n  \"private\": true\n}",
@@ -2138,8 +2050,8 @@
       ],
       "credentials": {
         "httpHeaderAuth": {
-          "id": "Xfa8MNHwcRpVe1r7",
-          "name": "Header Auth account"
+          "id": "Qcyf1lyL0XYz2aDY",
+          "name": "Chatwoot - Maga bot n8n"
         }
       },
       "onError": "continueRegularOutput"
@@ -2239,15 +2151,7 @@
         "url": "=https://mia-chatwoot.w9weud.easypanel.host/api/v1/accounts/2/conversations/{{ $('Code - Verificar si hay items').item.json.conversation_id }}/messages",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
-        "sendHeaders": true,
-        "headerParameters": {
-          "parameters": [
-            {
-              "name": "api_access_token",
-              "value": "axxJevEaPpRy4VJTfHS93LQr"
-            }
-          ]
-        },
+        "sendHeaders": false,
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "{\n  \"content\": \"Hola, \\u00bfc\\u00f3mo est\\u00e1s?\\nSoy Maga, asistente de Andr\\u00e9s Ali de RE\\/MAX City Bell \\ud83d\\ude0a\\n\\nRecordaba que hace un tiempo hab\\u00edamos hablado y me comentaste que para avanzar con una compra primero necesitabas vender tu propiedad.\\n\\nTe escribo porque hoy una buena estrategia y comercializaci\\u00f3n hacen la diferencia en el mercado.\\n\\nSi te parece, coordinamos una reuni\\u00f3n, llamada o visita y realizamos una cotizaci\\u00f3n sin cargo para evaluar posibilidades reales.\",\n  \"message_type\": \"outgoing\",\n  \"private\": true\n}",
@@ -2263,8 +2167,8 @@
       ],
       "credentials": {
         "httpHeaderAuth": {
-          "id": "Xfa8MNHwcRpVe1r7",
-          "name": "Header Auth account"
+          "id": "Qcyf1lyL0XYz2aDY",
+          "name": "Chatwoot - Maga bot n8n"
         }
       },
       "onError": "continueRegularOutput"
@@ -3281,7 +3185,7 @@
             "interval": [
               {
                 "field": "cronExpression",
-                "expression": "*/3 15-20 * * *"
+                "expression": "*/3 9-15 * * *"
               }
             ]
           }
@@ -4838,7 +4742,7 @@
             "interval": [
               {
                 "field": "cronExpression",
-                "expression": "*/1 14-21 * * *"
+                "expression": "*/1 9-15 * * *"
               }
             ]
           }

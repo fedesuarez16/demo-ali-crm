@@ -64,15 +64,7 @@
         "url": "=https://mia-chatwoot.w9weud.easypanel.host//api/v1/accounts/2/conversations/{{ $('Normalice1').item.json.normalized.conversation.messages[0].conversation_id }}/messages",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
-        "sendHeaders": true,
-        "headerParameters": {
-          "parameters": [
-            {
-              "name": "api_access_token",
-              "value": "axxJevEaPpRy4VJTfHS93LQr"
-            }
-          ]
-        },
+        "sendHeaders": false,
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={\n  \"content\": {{ (() => { const o = $('RAG Agent').item.json.output?.message; const isGarbage = o == null || typeof o !== 'string' || o.includes('messaging_product') || o.includes('wamid') || o.trim().startsWith('[') || o.trim().startsWith('{'); return isGarbage ? '\"Perfecto, registramos tu pedido 🏡 Andrés te va a contactar enseguida con opciones que se ajusten a lo que estás buscando. ¿Necesitás algo más mientras tanto?\"' : JSON.stringify(o); })() }},\n  \"message_type\": \"outgoing\",\n  \"private\": false\n}",
@@ -80,8 +72,8 @@
       },
       "credentials": {
         "httpHeaderAuth": {
-          "id": "Xfa8MNHwcRpVe1r7",
-          "name": "Header Auth account"
+          "id": "Qcyf1lyL0XYz2aDY",
+          "name": "Chatwoot - Maga bot n8n"
         }
       }
     },
