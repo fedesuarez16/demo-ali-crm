@@ -214,36 +214,18 @@ const ChatList = ({ onSelectChat, selectedChat, targetPhoneNumber }) => {
   // Si el agente contestó → leído, si el contacto envió → no leído
 
   // Función para obtener el nombre del contacto
+  // meta.sender es siempre el contacto de la conversación. El sender del último
+  // mensaje solo sirve si es entrante (message_type 0): si contestó el bot o un
+  // agente, ese sender es Maga / el agente, no el lead.
   const getContactName = (chat) => {
-    const sender = chat.last_non_activity_message?.sender;
-    const contact = chat.contact;
-    
-    // Buscar nombre en sender (filtrar nombres genéricos o incorrectos)
-    if (sender?.name && 
-        sender.name.trim() !== '' && 
-        !sender.name.toLowerCase().includes('federico') &&
-        !sender.name.toLowerCase().includes('suarez') &&
-        sender.name.trim().length > 2) {
-      return sender.name.trim();
-    }
-    
-    // Buscar nombre en contact
-    if (contact?.name && 
-        contact.name.trim() !== '' && 
-        !contact.name.toLowerCase().includes('federico') &&
-        !contact.name.toLowerCase().includes('suarez') &&
-        contact.name.trim().length > 2) {
-      return contact.name.trim();
-    }
-    
-    // Buscar en meta.sender
-    if (chat.meta?.sender?.name && 
-        chat.meta.sender.name.trim() !== '' &&
-        chat.meta.sender.name.trim().length > 2) {
-      return chat.meta.sender.name.trim();
-    }
-    
-    return null;
+    const valid = (name) => {
+      const n = typeof name === 'string' ? name.trim() : '';
+      return n.length > 2 ? n : null;
+    };
+    const lastMessage = chat.last_non_activity_message;
+    const incomingSender = lastMessage?.message_type === 0 ? lastMessage.sender?.name : null;
+
+    return valid(chat.meta?.sender?.name) || valid(chat.contact?.name) || valid(incomingSender);
   };
 
   // Función para obtener el número de teléfono del contacto
