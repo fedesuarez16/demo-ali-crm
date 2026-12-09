@@ -1763,8 +1763,8 @@
         "workflowInputs": {
           "mappingMode": "defineBelow",
           "value": {
-            "whatsapp_id": "={{ $('Normalice1').item.json.normalized.whatsapp_id }}",
-            "conversation_id": "={{ $('Normalice1').item.json.normalized.conversation_id }}"
+            "whatsapp_id": "={{ String($('Normalice1').item.json.normalized.whatsapp_id ?? '') }}",
+            "conversation_id": "={{ String($('Normalice1').item.json.normalized.conversation_id ?? '') }}"
           },
           "matchingColumns": [],
           "schema": [
