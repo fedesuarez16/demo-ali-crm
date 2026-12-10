@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useChats } from '../../hooks/useChats';
 import { getLeadsByPhones, updateLead, searchLeads } from '../services/leadService';
+import { getNombresCampanasActivas } from '../services/pautasService';
 import { Skeleton } from '../../components/ui/skeleton';
 
 // Preload con la misma forma que un ítem de la lista (mismo estilo que /leads)
@@ -77,6 +78,12 @@ const ChatList = ({ onSelectChat, selectedChat, targetPhoneNumber }) => {
   // Estado para almacenar los leads y su relación con los chats
   const [leadsMap, setLeadsMap] = useState({});
   const [isLoadingLeads, setIsLoadingLeads] = useState(false);
+
+  // Campañas activas (/campanas-activas): opciones para etiquetar un lead a mano
+  const [campanasActivas, setCampanasActivas] = useState([]);
+  useEffect(() => {
+    getNombresCampanasActivas().then(setCampanasActivas);
+  }, []);
   
   // Estado para la búsqueda
   const [searchQuery, setSearchQuery] = useState('');
@@ -920,6 +927,29 @@ const ChatList = ({ onSelectChat, selectedChat, targetPhoneNumber }) => {
     return allMatches;
   };
   
+  // Select de campaña: solo campañas activas. Si el lead tiene una que ya no está activa,
+  // se muestra igual para no borrarla sin querer.
+  const CampanaSelect = ({ value, onChange, onCancel, disabled }) => {
+    const opciones = value && !campanasActivas.some(c => c.toLowerCase() === value.trim().toLowerCase())
+      ? [value, ...campanasActivas]
+      : campanasActivas;
+    return (
+      <select
+        value={value || ''}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => { if (e.key === 'Escape') onCancel(); }}
+        className="px-1 py-0.5 text-[10px] border border-purple-300 rounded focus:outline-none focus:ring-1 focus:ring-purple-500 max-w-[160px] bg-white"
+        autoFocus
+        disabled={disabled}
+      >
+        <option value="">Sin campaña</option>
+        {opciones.map(nombre => (
+          <option key={nombre} value={nombre}>{nombre}</option>
+        ))}
+      </select>
+    );
+  };
+
   // Componente de menú desplegable con acciones del chat
   const ChatActionsMenu = ({ chat, lead, isRead, markAsRead, markAsUnread, removeManualOverride, leadsMap, setLeadsMap }) => {
     const [isMenuOpen, setIsMenuOpen] = useState(false);
@@ -941,12 +971,13 @@ const ChatList = ({ onSelectChat, selectedChat, targetPhoneNumber }) => {
       return () => document.removeEventListener('mousedown', handleClickOutside);
     }, [isMenuOpen]);
     
-    const handleSavePropiedad = async () => {
+    const handleSavePropiedad = async (valor) => {
       if (!lead) return;
-      
+      setEditValue(valor);
       setIsSaving(true);
       try {
-        const updatedLead = await updateLead(lead.id, { propiedad_interes: editValue || null });
+        const updatedLead = await updateLead(lead.id, { propiedad_interes: valor || null });
+        if (!updatedLead) throw new Error('updateLead devolvió null');
         if (updatedLead) {
           const phone = lead.telefono || lead.whatsapp_id || '';
           if (phone) {
@@ -963,7 +994,7 @@ const ChatList = ({ onSelectChat, selectedChat, targetPhoneNumber }) => {
         }
       } catch (error) {
         console.error('Error updating propiedad_interes:', error);
-        alert('Error al actualizar la propiedad de interés');
+        alert('Error al actualizar la campaña del lead');
       } finally {
         setIsSaving(false);
       }
@@ -981,32 +1012,15 @@ const ChatList = ({ onSelectChat, selectedChat, targetPhoneNumber }) => {
     if (isEditingPropiedad) {
       return (
         <div className="flex items-center gap-1 chat-actions-menu">
-          <input
-            type="text"
+          <CampanaSelect
             value={editValue}
-            onChange={(e) => setEditValue(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                handleSavePropiedad();
-              } else if (e.key === 'Escape') {
-                setEditValue(lead?.propiedad_interes || '');
-                setIsEditingPropiedad(false);
-              }
+            onChange={handleSavePropiedad}
+            onCancel={() => {
+              setEditValue(lead?.propiedad_interes || '');
+              setIsEditingPropiedad(false);
             }}
-            className="px-1.5 py-0.5 text-[10px] border border-purple-300 rounded focus:outline-none focus:ring-1 focus:ring-purple-500 w-24"
-            autoFocus
             disabled={isSaving}
           />
-          <button
-            onClick={handleSavePropiedad}
-            disabled={isSaving}
-            className="p-0.5 text-green-900 hover:text-green-700 disabled:opacity-50"
-            title="Guardar"
-          >
-            <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-            </svg>
-          </button>
           <button
             onClick={() => {
               setEditValue(lead?.propiedad_interes || '');
@@ -1094,7 +1108,7 @@ const ChatList = ({ onSelectChat, selectedChat, targetPhoneNumber }) => {
                 <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" />
                 </svg>
-                {lead.propiedad_interes ? 'Editar propiedad' : 'Agregar propiedad'}
+                {lead.propiedad_interes ? 'Cambiar campaña' : 'Asignar campaña'}
               </button>
             )}
           </div>
@@ -1109,12 +1123,13 @@ const ChatList = ({ onSelectChat, selectedChat, targetPhoneNumber }) => {
     const [editValue, setEditValue] = useState(lead?.propiedad_interes || '');
     const [isSaving, setIsSaving] = useState(false);
     
-    const handleSave = async () => {
+    const handleSave = async (valor) => {
       if (!lead) return;
-      
+      setEditValue(valor);
       setIsSaving(true);
       try {
-        const updatedLead = await updateLead(lead.id, { propiedad_interes: editValue || null });
+        const updatedLead = await updateLead(lead.id, { propiedad_interes: valor || null });
+        if (!updatedLead) throw new Error('updateLead devolvió null');
         if (updatedLead) {
           // Actualizar el mapa de leads
           const phone = lead.telefono || lead.whatsapp_id || '';
@@ -1131,7 +1146,7 @@ const ChatList = ({ onSelectChat, selectedChat, targetPhoneNumber }) => {
         }
       } catch (error) {
         console.error('Error updating propiedad_interes:', error);
-        alert('Error al actualizar la propiedad de interés');
+        alert('Error al actualizar la campaña del lead');
       } finally {
         setIsSaving(false);
       }
@@ -1147,31 +1162,12 @@ const ChatList = ({ onSelectChat, selectedChat, targetPhoneNumber }) => {
     if (isEditing) {
       return (
         <div className="flex items-center gap-1">
-          <input
-            type="text"
+          <CampanaSelect
             value={editValue}
-            onChange={(e) => setEditValue(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                handleSave();
-              } else if (e.key === 'Escape') {
-                handleCancel();
-              }
-            }}
-            className="px-1.5 py-0.5 text-[10px] border border-purple-300 rounded focus:outline-none focus:ring-1 focus:ring-purple-500 w-24"
-            autoFocus
+            onChange={handleSave}
+            onCancel={handleCancel}
             disabled={isSaving}
           />
-          <button
-            onClick={handleSave}
-            disabled={isSaving}
-            className="p-0.5 text-green-900 hover:text-green-700 disabled:opacity-50"
-            title="Guardar"
-          >
-            <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-            </svg>
-          </button>
           <button
             onClick={handleCancel}
             disabled={isSaving}
@@ -1203,7 +1199,7 @@ const ChatList = ({ onSelectChat, selectedChat, targetPhoneNumber }) => {
           <button
             onClick={() => setIsEditing(true)}
             className="p-0.5 text-gray-400 hover:text-purple-600 rounded hover:bg-purple-50 transition-colors"
-            title="Agregar propiedad de interés"
+            title="Asignar campaña"
           >
             <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
@@ -1506,7 +1502,7 @@ const ChatList = ({ onSelectChat, selectedChat, targetPhoneNumber }) => {
               {hasTags && (
                 <div className="mt-1.5 flex items-center gap-1.5 min-w-0">
                   <div className="flex items-center gap-1 min-w-0 flex-1 overflow-hidden" onClick={stopPropagation}>
-                    <EditablePropiedadInteres lead={lead} />
+                    <EditablePropiedadInteres lead={lead} setLeadsMap={setLeadsMap} />
                     {lead.toque_register && (
                       <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-indigo-50 text-indigo-700 border border-indigo-200 flex-shrink-0">
                         {lead.toque_register}
