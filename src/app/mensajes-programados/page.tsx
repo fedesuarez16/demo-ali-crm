@@ -246,7 +246,7 @@ export default function MensajesProgramadosPage() {
                   )}
                   aria-hidden
                 />
-                {workflowActivo === true && 'Enviando · de 15 a 21 h, cada 3 minutos'}
+                {workflowActivo === true && 'Enviando · de 10 a 16 h, cada 3 minutos'}
                 {workflowActivo === false && 'Pausado · no sale ningún toque'}
                 {workflowActivo === null && (workflowError ?? 'Cargando estado…')}
               </p>
