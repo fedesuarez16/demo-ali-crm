@@ -1,11 +1,27 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import OpenAI from 'openai';
+import { requireCrmSession } from '@/lib/requireCrmSession';
+import { construirContenidoUsuario, normalizarAdjuntos, type Adjunto } from '@/lib/asistente/adjuntos';
+import { resolverAdjunto } from '@/lib/asistente/storage';
+
+// Leer PDFs/fotos con visión puede tardar más que el default.
+export const maxDuration = 60;
+
+const DOCUMENTOS_PROMPT = `
+ARCHIVOS ADJUNTOS: el usuario puede adjuntar fotos, PDFs (incluso escaneados) y documentos Word. Leelos con atención, página por página.
+- Respondé SOLO con lo que figura en los documentos. Si un dato no se lee o no está, decilo ("no legible" / "no figura"). Nunca inventes ni completes por suposición.
+- Si te piden la NOMENCLATURA CATASTRAL, devolvela como lista: Circunscripción, Sección, Chacra, Quinta, Fracción, Manzana, Parcela, Subparcela / Unidad Funcional, Partida inmobiliaria y Matrícula / Folio. Marcá los que no aparezcan.
+- Si te piden "lo importante" de una ESCRITURA, resumí en secciones: tipo de acto, fecha, escribano y registro, partes (titulares con DNI/CUIT y estado civil), inmueble (ubicación, nomenclatura, superficie, medidas y linderos), precio y forma de pago, antecedentes de dominio, gravámenes / hipotecas / embargos / usufructos, restricciones y observaciones a revisar antes de reservar o vender.
+- Si te piden completar un documento (por ejemplo una reserva o escritura ad referéndum), sacá los datos de los adjuntos, indicá de qué archivo salió cada dato y listá los que falten para pedírselos.
+- Cuando entregues un documento completo, ponelo solo, sin comentarios en el medio, para que se pueda copiar o descargar como Word.`;
 
 const SYSTEM_PROMPT = `Eres un asistente de IA integrado en un CRM inmobiliario (Team Ali).
 Respondes en el mismo idioma que el usuario (por defecto español).
 Sé conciso y útil: listas cuando ayuden, sin relleno.
-Si no sabes algo sobre datos concretos del negocio que no te fueron dados, dilo con honestidad.`;
+Si no sabes algo sobre datos concretos del negocio que no te fueron dados, dilo con honestidad.
+Usá formato markdown (títulos, listas, tablas, negritas) cuando ayude a leer.
+${DOCUMENTOS_PROMPT}`;
 
 // El asistente "modelos" NO usa RAG: rellena plantillas legales que deben
 // reproducirse palabra por palabra. La búsqueda semántica fragmentaría y
@@ -22,7 +38,11 @@ REGLAS ESTRICTAS:
 4. Cuando tengas TODOS los datos, devolvé el documento COMPLETO y TEXTUAL, reemplazando cada corchete por su dato. Conservá saltos de línea, mayúsculas, puntuación y orden EXACTOS de la plantilla.
 5. Prohibido parafrasear, resumir, acortar, "mejorar" o cambiar UNA sola palabra fuera de los corchetes.
 6. Si el usuario te pasa todos los datos de una, devolvé directamente el documento completo sin más preguntas.
-7. Si un corchete admite el mismo dato repetido en varios lugares (ej. una dirección que aparece dos veces), completalo en todas sus apariciones.`;
+7. Si un corchete admite el mismo dato repetido en varios lugares (ej. una dirección que aparece dos veces), completalo en todas sus apariciones.
+8. Si el usuario adjunta documentos (DNI, escritura, título, boleto, fotos), extraé de ahí los datos de los corchetes antes de preguntarle nada. Al final, fuera del documento, listá qué dato salió de qué archivo y cuáles siguen faltando.
+9. Si el usuario adjunta su PROPIA plantilla o modelo (Word/PDF) y pide completarla, usá esa en lugar de las cargadas, con las mismas reglas: textual, solo cambian los campos a completar (corchetes, líneas de puntos o espacios en blanco).
+10. Fuera de las plantillas podés conversar normalmente: responder dudas, revisar documentos, resumir.
+${DOCUMENTOS_PROMPT}`;
 
 const MODELOS_ASSISTANT_ID = 'modelos';
 
@@ -127,7 +147,7 @@ export async function GET(request: NextRequest) {
     if (conversationId) {
       const { data: messages, error } = await supabase
         .from('ai_messages')
-        .select('id, role, content, created_at')
+        .select('id, role, content, attachments, created_at')
         .eq('conversation_id', conversationId)
         .order('created_at', { ascending: true });
 
@@ -235,7 +255,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  let body: { conversationId?: string | null; content?: string; assistantId?: string };
+  let body: { conversationId?: string | null; content?: string; assistantId?: string; attachments?: unknown };
   try {
     body = await request.json();
   } catch {
@@ -243,7 +263,17 @@ export async function POST(request: NextRequest) {
   }
 
   const content = typeof body.content === 'string' ? body.content.trim() : '';
-  if (!content) {
+  const adj = normalizarAdjuntos(body.attachments);
+  if (!adj.ok) {
+    return NextResponse.json({ error: adj.error }, { status: 400 });
+  }
+  const attachments = adj.adjuntos;
+  if (attachments.length > 0) {
+    // Los adjuntos (escrituras, DNIs) se leen con service role: exigir login del CRM.
+    const noAutorizado = await requireCrmSession(request);
+    if (noAutorizado) return noAutorizado;
+  }
+  if (!content && attachments.length === 0) {
     return NextResponse.json({ error: 'El mensaje no puede estar vacío.' }, { status: 400 });
   }
 
@@ -257,8 +287,8 @@ export async function POST(request: NextRequest) {
 
   try {
     if (!conversationId) {
-      const title =
-        content.length > TITLE_MAX ? `${content.slice(0, TITLE_MAX)}…` : content;
+      const base = content || attachments.map((a) => a.nombre).join(', ');
+      const title = base.length > TITLE_MAX ? `${base.slice(0, TITLE_MAX)}…` : base;
       const { data: conv, error: convErr } = await supabase
         .from('ai_conversations')
         .insert({ title })
@@ -292,6 +322,7 @@ export async function POST(request: NextRequest) {
       conversation_id: conversationId,
       role: 'user',
       content,
+      attachments,
     });
 
     if (userMsgErr) {
@@ -304,9 +335,9 @@ export async function POST(request: NextRequest) {
 
     const { data: rows, error: histErr } = await supabase
       .from('ai_messages')
-      .select('role, content')
+      .select('role, content, attachments')
       .eq('conversation_id', conversationId)
-      .order('created_at', { ascending: true })
+      .order('created_at', { ascending: false })
       .limit(MAX_CONTEXT_MESSAGES);
 
     if (histErr || !rows) {
@@ -317,7 +348,9 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const tail = rows.slice(-MAX_CONTEXT_MESSAGES);
+    // Se pidió en orden descendente para quedarnos con los ÚLTIMOS mensajes.
+    const tail = [...rows].reverse();
+    const ragQuery = content || attachments.map((a) => a.nombre).join(' ');
 
     // El asistente "modelos" rellena plantillas verbatim → NO usa RAG.
     let systemPrompt: string;
@@ -330,7 +363,7 @@ export async function POST(request: NextRequest) {
       // RAG: buscar contexto relevante desde ai_knowledge_chunks (si existe)
       let knowledgeContext = '';
       try {
-        const k = await getKnowledgeContext(openai, supabase, content, assistantId);
+        const k = await getKnowledgeContext(openai, supabase, ragQuery, assistantId);
         knowledgeContext = k.context;
       } catch (e) {
         console.warn('ai-chat knowledge lookup failed:', e);
@@ -342,14 +375,24 @@ export async function POST(request: NextRequest) {
       systemPrompt = `${SYSTEM_PROMPT}${ragInstruction}`;
     }
 
+    // Como en ChatGPT, los archivos siguen en contexto en los mensajes siguientes:
+    // se vuelven a descargar y adjuntar en cada turno.
+    const historial = await Promise.all(
+      tail
+        .filter((m: any) => m.role === 'user' || m.role === 'assistant')
+        .map(async (m: any): Promise<OpenAI.Chat.ChatCompletionMessageParam> => {
+          const adjuntosMsg: Adjunto[] = Array.isArray(m.attachments) ? m.attachments : [];
+          if (m.role === 'assistant' || adjuntosMsg.length === 0) {
+            return { role: m.role, content: m.content };
+          }
+          const resueltos = await Promise.all(adjuntosMsg.map(resolverAdjunto));
+          return { role: 'user', content: construirContenidoUsuario(m.content, resueltos) as any };
+        })
+    );
+
     const openaiMessages: OpenAI.Chat.ChatCompletionMessageParam[] = [
       { role: 'system', content: systemPrompt },
-      ...tail
-        .filter((m) => m.role === 'user' || m.role === 'assistant')
-        .map((m) => ({
-          role: m.role as 'user' | 'assistant',
-          content: m.content,
-        })),
+      ...historial,
     ];
 
     const completion = await openai.chat.completions.create({
@@ -374,7 +417,7 @@ export async function POST(request: NextRequest) {
         role: 'assistant',
         content: assistantText,
       })
-      .select('id, role, content, created_at')
+      .select('id, role, content, attachments, created_at')
       .single();
 
     if (asstErr || !assistantRow) {

@@ -15,15 +15,34 @@ import {
 } from '@/components/ui/dialog';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { cn } from '@/lib/utils';
-import { Pencil, Trash2 } from 'lucide-react';
+import { Check, Copy, FileDown, FileText, Image as ImageIcon, Loader2, Paperclip, Pencil, Trash2, X } from 'lucide-react';
 import ModelosTemplatesDialog from '../components/ModelosTemplatesDialog';
+import MensajeMarkdown from '../components/asistente/MensajeMarkdown';
+import { descargarComoWord, prepararArchivo, subirAdjuntos } from '../components/asistente/archivos';
+import { ACCEPT_ADJUNTOS, MAX_ADJUNTOS, clasificarAdjunto, type Adjunto } from '@/lib/asistente/adjuntos';
 
 type ChatMessage = {
   id: string;
   role: 'user' | 'assistant' | 'system';
   content: string;
+  attachments?: Adjunto[];
   created_at: string;
 };
+
+function ChipAdjunto({ nombre, tipo, onQuitar }: { nombre: string; tipo: string; onQuitar?: () => void }) {
+  const Icono = tipo === 'imagen' ? ImageIcon : FileText;
+  return (
+    <span className="inline-flex max-w-[14rem] items-center gap-1.5 rounded-lg border border-border bg-muted/60 px-2 py-1 text-xs text-foreground">
+      <Icono size={13} className="shrink-0 text-muted-foreground" />
+      <span className="truncate">{nombre}</span>
+      {onQuitar && (
+        <button type="button" onClick={onQuitar} title="Quitar" className="shrink-0 text-muted-foreground hover:text-foreground">
+          <X size={12} />
+        </button>
+      )}
+    </span>
+  );
+}
 
 type Conversation = {
   id: string;
@@ -64,7 +83,37 @@ function AsistentePageContent() {
   const [confirmClearChunks, setConfirmClearChunks] = useState(false);
   const [clearingChunks, setClearingChunks] = useState(false);
   const [chunks, setChunks] = useState<Array<{ id: string; content: string; created_at: string }>>([]);
+  const [pendientes, setPendientes] = useState<File[]>([]);
+  const [preparando, setPreparando] = useState(false);
+  const [arrastrando, setArrastrando] = useState(false);
+  const [copiadoId, setCopiadoId] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const agregarArchivos = async (lista: FileList | File[]) => {
+    const nuevos = Array.from(lista);
+    if (nuevos.length === 0) return;
+    setError(null);
+    setPreparando(true);
+    try {
+      const listos = await Promise.all(nuevos.map(prepararArchivo));
+      setPendientes((prev) => {
+        const todos = [...prev, ...listos];
+        if (todos.length > MAX_ADJUNTOS) setError(`Máximo ${MAX_ADJUNTOS} archivos por mensaje.`);
+        return todos.slice(0, MAX_ADJUNTOS);
+      });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'No se pudo preparar el archivo');
+    } finally {
+      setPreparando(false);
+    }
+  };
+
+  const copiar = async (m: ChatMessage) => {
+    await navigator.clipboard.writeText(m.content);
+    setCopiadoId(m.id);
+    setTimeout(() => setCopiadoId((id) => (id === m.id ? null : id)), 1500);
+  };
 
   const scrollToBottom = () => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -191,6 +240,7 @@ function AsistentePageContent() {
     setActiveConversationId(null);
     setMessages([]);
     setInput('');
+    setPendientes([]);
     setError(null);
   };
 
@@ -203,19 +253,34 @@ function AsistentePageContent() {
 
   const sendMessage = async () => {
     const text = input.trim();
-    if (!text || sending) return;
+    const archivos = pendientes;
+    if ((!text && archivos.length === 0) || sending || preparando) return;
 
     setSending(true);
     setError(null);
     setInput('');
+    setPendientes([]);
 
     const optimisticUser: ChatMessage = {
       id: `temp-${Date.now()}`,
       role: 'user',
       content: text,
+      attachments: archivos.map((f) => ({ path: '', nombre: f.name, mime: f.type, tamano: f.size, tipo: clasificarAdjunto(f.type, f.name) ?? 'pdf' })),
       created_at: new Date().toISOString(),
     };
     setMessages((prev) => [...prev, optimisticUser]);
+
+    let attachments: Adjunto[] = [];
+    try {
+      attachments = archivos.length > 0 ? await subirAdjuntos(archivos) : [];
+    } catch (e) {
+      setMessages((prev) => prev.filter((m) => m.id !== optimisticUser.id));
+      setInput(text);
+      setPendientes(archivos);
+      setError(e instanceof Error ? e.message : 'No se pudieron subir los archivos');
+      setSending(false);
+      return;
+    }
 
     try {
       const res = await fetch('/api/ai-chat', {
@@ -225,11 +290,13 @@ function AsistentePageContent() {
           conversationId: activeConversationId,
           content: text,
           assistantId,
+          attachments,
         }),
       });
       const data = await res.json();
       if (!res.ok) {
         setMessages((prev) => prev.filter((m) => m.id !== optimisticUser.id));
+        setInput(text);
         setError(data.error || 'No se pudo obtener respuesta');
         return;
       }
@@ -334,8 +401,9 @@ function AsistentePageContent() {
   };
 
   const suggestions = [
-    'Resumir el embudo de ventas y próximos pasos con un lead',
-    'Ideas de mensaje de seguimiento para un interesado en Palermo',
+    'Sacame la nomenclatura catastral de esta escritura',
+    'Decime qué es lo importante de esta escritura',
+    'Armame la reserva ad referéndum con los datos de estos documentos',
     'Checklist antes de una visita a propiedad',
   ];
 
@@ -423,14 +491,35 @@ function AsistentePageContent() {
         </aside>
 
         {/* Área principal */}
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div
+          className="relative flex min-w-0 flex-1 flex-col"
+          onDragOver={(e) => {
+            if (!e.dataTransfer.types.includes('Files')) return;
+            e.preventDefault();
+            setArrastrando(true);
+          }}
+          onDragLeave={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node)) setArrastrando(false);
+          }}
+          onDrop={(e) => {
+            if (!e.dataTransfer.files.length) return;
+            e.preventDefault();
+            setArrastrando(false);
+            void agregarArchivos(e.dataTransfer.files);
+          }}
+        >
+          {arrastrando && (
+            <div className="pointer-events-none absolute inset-2 z-20 flex items-center justify-center rounded-2xl border-2 border-dashed border-primary bg-background/90 text-sm font-medium text-foreground">
+              Soltá los archivos para adjuntarlos (fotos, PDF, Word)
+            </div>
+          )}
           <header className="flex items-center justify-between gap-3 border-b border-border bg-card px-4 py-3">
             <div className="min-w-0">
               <h1 className="truncate text-lg font-semibold tracking-tight text-foreground">
                 Asistente IA
               </h1>
               <p className="truncate text-xs text-muted-foreground">
-                OpenAI · historial en Supabase
+                Adjuntá fotos, PDF o Word · historial en Supabase
                 {assistantId === 'modelos'
                   ? ' · rellena plantillas'
                   : chunksCount != null
@@ -486,8 +575,9 @@ function AsistentePageContent() {
               ) : messages.length === 0 && !sending ? (
                 <div className="rounded-2xl border border-border bg-muted/20 px-6 py-10 text-center">
                   <p className="text-sm text-muted-foreground mb-6">
-                    Pregunta lo que necesites sobre tu operación inmobiliaria. El contexto de
-                    esta sesión se guarda automáticamente.
+                    Preguntá lo que necesites o adjuntá documentos (fotos, PDF, Word) con el clip,
+                    arrastrándolos o pegándolos. El asistente los lee y los recuerda durante toda la
+                    conversación.
                   </p>
                   <p className="text-xs font-medium text-muted-foreground mb-3">Sugerencias</p>
                   <div className="flex flex-wrap justify-center gap-2">
@@ -515,13 +605,53 @@ function AsistentePageContent() {
                 >
                   <div
                     className={cn(
-                      'max-w-[min(100%,36rem)] rounded-2xl px-4 py-3 text-sm leading-relaxed shadow-sm',
-                      m.role === 'user'
-                        ? 'bg-primary text-primary-foreground'
-                        : 'border border-border bg-card text-card-foreground'
+                      'flex flex-col gap-1',
+                      m.role === 'user' ? 'max-w-[min(100%,36rem)] items-end' : 'w-full max-w-full items-start'
                     )}
                   >
-                    <p className="whitespace-pre-wrap break-words">{m.content}</p>
+                    {m.attachments && m.attachments.length > 0 && (
+                      <div className="flex flex-wrap justify-end gap-1.5">
+                        {m.attachments.map((a, i) => (
+                          <ChipAdjunto key={`${a.path}-${i}`} nombre={a.nombre} tipo={a.tipo} />
+                        ))}
+                      </div>
+                    )}
+                    {m.role === 'user' ? (
+                      m.content && (
+                        <div className="rounded-2xl bg-primary px-4 py-3 text-sm leading-relaxed text-primary-foreground shadow-sm">
+                          <p className="whitespace-pre-wrap break-words">{m.content}</p>
+                        </div>
+                      )
+                    ) : (
+                      <>
+                        <div className="w-full rounded-2xl border border-border bg-card px-4 py-3 text-sm leading-relaxed text-card-foreground shadow-sm">
+                          <MensajeMarkdown texto={m.content} />
+                        </div>
+                        <div className="flex gap-1 pl-1">
+                          <button
+                            type="button"
+                            onClick={() => void copiar(m)}
+                            className="inline-flex items-center gap-1 rounded px-1.5 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+                          >
+                            {copiadoId === m.id ? <Check size={13} /> : <Copy size={13} />}
+                            {copiadoId === m.id ? 'Copiado' : 'Copiar'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void descargarComoWord(
+                                m.content,
+                                conversations.find((c) => c.id === activeConversationId)?.title
+                              )
+                            }
+                            className="inline-flex items-center gap-1 rounded px-1.5 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+                          >
+                            <FileDown size={13} />
+                            Descargar Word
+                          </button>
+                        </div>
+                      </>
+                    )}
                   </div>
                 </div>
               ))}
@@ -543,10 +673,49 @@ function AsistentePageContent() {
           </ScrollArea>
 
           <div className="border-t border-border bg-card p-4">
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              accept={ACCEPT_ADJUNTOS}
+              className="hidden"
+              onChange={(e) => {
+                if (e.target.files) void agregarArchivos(e.target.files);
+                e.target.value = '';
+              }}
+            />
+            {(pendientes.length > 0 || preparando) && (
+              <div className="mx-auto mb-2 flex max-w-3xl flex-wrap gap-1.5">
+                {pendientes.map((f, i) => (
+                  <ChipAdjunto
+                    key={`${f.name}-${i}`}
+                    nombre={f.name}
+                    tipo={f.type.startsWith('image/') ? 'imagen' : 'doc'}
+                    onQuitar={() => setPendientes((prev) => prev.filter((_, j) => j !== i))}
+                  />
+                ))}
+                {preparando && (
+                  <span className="inline-flex items-center gap-1 px-2 py-1 text-xs text-muted-foreground">
+                    <Loader2 size={12} className="animate-spin" /> Preparando…
+                  </span>
+                )}
+              </div>
+            )}
             <form
               onSubmit={handleSubmit}
               className="mx-auto flex max-w-3xl gap-2 rounded-2xl border border-border bg-background p-2 shadow-sm focus-within:ring-2 focus-within:ring-ring/20"
             >
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="shrink-0 self-end"
+                title="Adjuntar fotos, PDF o Word"
+                disabled={sending || pendientes.length >= MAX_ADJUNTOS}
+                onClick={() => fileInputRef.current?.click()}
+              >
+                <Paperclip size={18} />
+              </Button>
               <textarea
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
@@ -556,7 +725,14 @@ function AsistentePageContent() {
                     void sendMessage();
                   }
                 }}
-                placeholder="Escribe un mensaje… (Enter envía, Shift+Enter nueva línea)"
+                onPaste={(e) => {
+                  const archivos = Array.from(e.clipboardData.files);
+                  if (archivos.length > 0) {
+                    e.preventDefault();
+                    void agregarArchivos(archivos);
+                  }
+                }}
+                placeholder="Escribí un mensaje o adjuntá archivos… (Enter envía, Shift+Enter nueva línea)"
                 rows={1}
                 disabled={sending}
                 className="max-h-40 min-h-[44px] flex-1 resize-none bg-transparent px-3 py-2.5 text-sm outline-none placeholder:text-muted-foreground disabled:opacity-50"
@@ -746,7 +922,11 @@ function AsistentePageContent() {
                 </DialogContent>
               </Dialog>
               )}
-              <Button type="submit" disabled={sending || !input.trim()} className="shrink-0 self-end">
+              <Button
+                type="submit"
+                disabled={sending || preparando || (!input.trim() && pendientes.length === 0)}
+                className="shrink-0 self-end"
+              >
                 Enviar
               </Button>
             </form>
