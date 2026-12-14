@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { armarMensajes, esTelefonoCopiloto, telefonosCopiloto } from './conversacion';
 
 describe('telefonosCopiloto', () => {
-  it('usa el número por defecto si no hay variable de entorno', () => {
-    expect(telefonosCopiloto(undefined)).toEqual(['1133370937']);
+  it('usa los números por defecto si no hay variable de entorno', () => {
+    expect(telefonosCopiloto(undefined)).toEqual(['1133370937', '2214770671', '2214770660']);
   });
 
   it('lee una lista separada por comas y se queda con los últimos 10 dígitos', () => {

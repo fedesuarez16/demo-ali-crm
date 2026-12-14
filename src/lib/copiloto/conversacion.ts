@@ -1,7 +1,8 @@
 // Lógica pura del copiloto por WhatsApp: quién puede usarlo y cómo se arma el historial
 // que viene de Chatwoot para el modelo.
 
-const TELEFONOS_DEFAULT = ['1133370937'];
+// Debe coincidir con el IF "Es copiloto?" del workflow "Team ali - agente" en n8n.
+const TELEFONOS_DEFAULT = ['1133370937', '2214770671', '2214770660'];
 
 const ultimos10 = (valor: unknown) => String(valor ?? '').replace(/\D/g, '').slice(-10);
 
