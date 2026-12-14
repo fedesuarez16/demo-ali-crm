@@ -12,6 +12,7 @@ import {
   eventosEnRango,
   listarTipos,
 } from '@/lib/calendario/servicio';
+import { resumenConversacion, resumenGeneral } from './resumenes';
 
 export interface Herramienta {
   nombre: string;
@@ -140,6 +141,34 @@ export const HERRAMIENTAS: Herramienta[] = [
         errores: r.errores,
       };
     },
+  },
+  {
+    nombre: 'resumen_conversacion',
+    descripcion:
+      'Trae la conversación de WhatsApp de UN cliente (últimos mensajes con fecha y quién habló) más sus datos del CRM, para resumirla. Identificalo por lead_id, teléfono o nombre. Si devuelve `candidatos`, preguntá cuál.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        lead_id: { type: 'integer' },
+        telefono: { type: 'string' },
+        nombre: { type: 'string', description: 'Nombre o parte del nombre del cliente.' },
+        mensajes: { type: 'integer', description: 'Cuántos mensajes traer (5 a 100). Default 40.' },
+      },
+    },
+    ejecutar: (i) => resumenConversacion(i),
+  },
+  {
+    nombre: 'resumen_general',
+    descripcion:
+      'Trae las conversaciones con actividad reciente (las más recientes primero, con los últimos mensajes de cada una y el estado del lead) para hacer un resumen general del período.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        horas: { type: 'integer', description: 'Período hacia atrás en horas (1 a 168). Default 24. "Hoy" = horas desde las 00:00.' },
+        max_conversaciones: { type: 'integer', description: 'Máximo de conversaciones (1 a 25). Default 15.' },
+      },
+    },
+    ejecutar: (i) => resumenGeneral(i),
   },
   {
     nombre: 'cancelar_evento',
