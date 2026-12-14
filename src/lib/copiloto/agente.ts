@@ -1,0 +1,84 @@
+// Loop de tool use del copiloto: el modelo pide herramientas, se ejecutan y se le devuelven los resultados
+// hasta que responde con texto (o se agotan las vueltas).
+
+import Anthropic from '@anthropic-ai/sdk';
+import type { MensajeModelo } from './conversacion';
+import { HERRAMIENTAS, type Herramienta } from './herramientas';
+
+const DEFAULT_MODEL = 'claude-sonnet-5-5';
+const MAX_VUELTAS = 8;
+const TZ = 'America/Argentina/Buenos_Aires';
+
+function systemPrompt(ahora: Date) {
+  const hoy = ahora.toLocaleString('es-AR', { timeZone: TZ, dateStyle: 'full', timeStyle: 'short' });
+  return `Sos el copiloto interno del CRM inmobiliario Team Ali (RE/MAX, La Plata / City Bell). Hablás por WhatsApp con alguien del equipo, NO con un cliente.
+Ahora es ${hoy} (hora de Argentina, ${TZ}).
+
+- Usá las herramientas para hacer lo que te piden (agendar, consultar agenda, buscar leads, cancelar). No inventes datos ni horarios: salen de las herramientas.
+- Para agendar: si no te dan un horario exacto, consultá la disponibilidad y ofrecé opciones. Si te dan día y hora concretos, consultá ese día y usá el slot que coincida; si no está libre, avisá y ofrecé forzarlo.
+- Si mencionan a un cliente, buscalo con buscar_lead y vinculá el evento con su lead_id. Si hay varios que coinciden, preguntá cuál.
+- Antes de cancelar un evento, pedí confirmación explícita.
+- Si una herramienta devuelve error, explicá qué pasó en una línea y qué se puede hacer.
+- Respuestas cortas, aptas para WhatsApp: sin tablas ni títulos markdown; *negrita* con un asterisco. Fechas en formato legible ("martes 15/12 a las 10:30").`;
+}
+
+export async function responderCopiloto(
+  mensajes: MensajeModelo[],
+  herramientas: Herramienta[] = HERRAMIENTAS,
+): Promise<{ respuesta: string; herramientas_usadas: string[] }> {
+  const apiKey = process.env.ANTHROPIC_API_KEY;
+  if (!apiKey) throw new Error('Falta ANTHROPIC_API_KEY');
+  const anthropic = new Anthropic({ apiKey });
+  const porNombre = new Map(herramientas.map((h) => [h.nombre, h]));
+  const tools: Anthropic.Tool[] = herramientas.map((h) => ({
+    name: h.nombre,
+    description: h.descripcion,
+    input_schema: h.input_schema as Anthropic.Tool.InputSchema,
+  }));
+
+  const historial: Anthropic.MessageParam[] = mensajes.map((m) => ({ role: m.role, content: m.content }));
+  const usadas: string[] = [];
+  const system = systemPrompt(new Date());
+
+  for (let vuelta = 0; vuelta < MAX_VUELTAS; vuelta++) {
+    const res = await anthropic.messages.create({
+      model: process.env.COPILOTO_MODEL || DEFAULT_MODEL,
+      max_tokens: 2000,
+      system,
+      tools,
+      messages: historial,
+    });
+
+    const pedidos = res.content.filter((b): b is Anthropic.ToolUseBlock => b.type === 'tool_use');
+    if (res.stop_reason !== 'tool_use' || pedidos.length === 0) {
+      const respuesta = res.content
+        .filter((b): b is Anthropic.TextBlock => b.type === 'text')
+        .map((b) => b.text)
+        .join('\n')
+        .trim();
+      return { respuesta: respuesta || 'Listo.', herramientas_usadas: usadas };
+    }
+
+    historial.push({ role: 'assistant', content: res.content });
+    const resultados: Anthropic.ToolResultBlockParam[] = await Promise.all(
+      pedidos.map(async (p) => {
+        usadas.push(p.name);
+        const h = porNombre.get(p.name);
+        try {
+          if (!h) throw new Error(`Herramienta desconocida: ${p.name}`);
+          const out = await h.ejecutar((p.input ?? {}) as Record<string, any>);
+          return { type: 'tool_result' as const, tool_use_id: p.id, content: JSON.stringify(out ?? null) };
+        } catch (e: any) {
+          const error = { error: e?.message ?? String(e), codigo: e?.codigo ?? null };
+          return { type: 'tool_result' as const, tool_use_id: p.id, content: JSON.stringify(error), is_error: true };
+        }
+      }),
+    );
+    historial.push({ role: 'user', content: resultados });
+  }
+
+  return {
+    respuesta: 'No pude terminar la tarea (demasiados pasos). ¿Me lo pedís de nuevo con más detalle?',
+    herramientas_usadas: usadas,
+  };
+}
