@@ -26,6 +26,7 @@ CHATWOOT_API_TOKEN
 CRM_PASSWORD                   # server-only; shared password for the whole CRM (login). Fails closed if unset
 DASHBOARD_PASSWORD             # server-only; shared password for /dashboard, /gastos and /api/gastos (fails closed if unset)
 ANTHROPIC_ADMIN_KEY            # server-only Admin API key (sk-ant-admin...); /api/gastos/anthropic reads the org cost_report
+ANTHROPIC_WORKSPACE_ID         # optional (wrkspc_...); filters /api/gastos/anthropic to the CRM's workspace. Unset = whole org (shared with other projects)
 OPENAI_API_KEY                 # used by /api/ai-chat and embeddings
 OPENAI_EMBEDDING_MODEL         # optional, default text-embedding-3-small (1536 dims)
 ANTHROPIC_API_KEY              # server-only, regular API key (sk-ant-api...); /api/leads/[id]/reanalizar re-extracts lead data from the Chatwoot chat

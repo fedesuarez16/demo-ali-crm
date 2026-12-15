@@ -13,6 +13,7 @@ interface CostReportResult {
   amount: string;
   currency: string;
   description: string | null;
+  workspace_id: string | null;
   model: string | null;
   cost_type: string | null;
   token_type: string | null;
@@ -41,7 +42,12 @@ function nextDay(dateStr: string): string {
   return d.toISOString().slice(0, 10);
 }
 
-async function fetchCostReport(adminKey: string, desde: string, hasta: string): Promise<AnthropicCostRow[]> {
+async function fetchCostReport(
+  adminKey: string,
+  desde: string,
+  hasta: string,
+  workspaceId: string | null,
+): Promise<AnthropicCostRow[]> {
   const rows: AnthropicCostRow[] = [];
   let page: string | null = null;
 
@@ -53,6 +59,8 @@ async function fetchCostReport(adminKey: string, desde: string, hasta: string): 
       limit: String(MAX_BUCKETS_PER_PAGE),
     });
     params.append('group_by[]', 'description');
+    // La org se comparte con otros proyectos: con workspace configurado solo cuenta lo de este CRM.
+    if (workspaceId) params.append('group_by[]', 'workspace_id');
     if (page) params.set('page', page);
 
     const res = await fetch(`${COST_REPORT_URL}?${params}`, {
@@ -72,6 +80,7 @@ async function fetchCostReport(adminKey: string, desde: string, hasta: string): 
     for (const bucket of json.data) {
       const dia = bucket.starting_at.slice(0, 10);
       for (const r of bucket.results) {
+        if (workspaceId && r.workspace_id !== workspaceId) continue;
         // amount viene en centavos como string decimal ("123.45" = USD 1,2345)
         const cents = parseFloat(r.amount);
         if (!Number.isFinite(cents) || cents === 0) continue;
@@ -95,7 +104,8 @@ async function fetchCostReport(adminKey: string, desde: string, hasta: string): 
 
 /**
  * GET /api/gastos/anthropic?desde=YYYY-MM-DD&hasta=YYYY-MM-DD
- * Costo real facturado por Anthropic a la organización, por día y modelo (días en UTC).
+ * Costo real facturado por Anthropic, por día y modelo (días en UTC).
+ * Con ANTHROPIC_WORKSPACE_ID solo el workspace del CRM; sin él, toda la organización.
  */
 export async function GET(request: NextRequest) {
   const desde = request.nextUrl.searchParams.get('desde') ?? '';
@@ -110,17 +120,20 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'Falta ANTHROPIC_ADMIN_KEY en el entorno' }, { status: 500 });
   }
 
-  const cacheKey = `${desde}|${hasta}`;
+  const workspaceId = process.env.ANTHROPIC_WORKSPACE_ID?.trim() || null;
+  const alcance = workspaceId ? 'workspace' : 'organizacion';
+
+  const cacheKey = `${workspaceId ?? 'org'}|${desde}|${hasta}`;
   const cached = cache.get(cacheKey);
   if (cached && Date.now() - cached.at < CACHE_TTL_MS) {
-    return NextResponse.json({ rows: cached.rows });
+    return NextResponse.json({ rows: cached.rows, alcance });
   }
 
   try {
-    const rows = await fetchCostReport(adminKey, desde, hasta);
+    const rows = await fetchCostReport(adminKey, desde, hasta, workspaceId);
     if (cache.size >= 50) cache.clear();
     cache.set(cacheKey, { at: Date.now(), rows });
-    return NextResponse.json({ rows });
+    return NextResponse.json({ rows, alcance });
   } catch (error) {
     console.error('Error al obtener cost_report de Anthropic:', error);
     return NextResponse.json({ error: 'Error al consultar la API de Anthropic' }, { status: 502 });
