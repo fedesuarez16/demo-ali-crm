@@ -1,11 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { autenticar } from '@/lib/calendario/auth';
 import { getChatwoot } from '@/lib/chatwootServer';
+import { herramientasAcm } from '@/lib/copiloto/acm';
 import { responderCopiloto } from '@/lib/copiloto/agente';
+import { HERRAMIENTAS } from '@/lib/copiloto/herramientas';
 import { armarMensajes, esTelefonoCopiloto, telefonosCopiloto, type MensajeChatwoot } from '@/lib/copiloto/conversacion';
 
 export const dynamic = 'force-dynamic';
-export const maxDuration = 60;
+// Un ACM importa la publicación y valúa con IA en otro sistema: puede pasar del minuto.
+export const maxDuration = 300;
 
 /**
  * POST /api/copiloto  (solo n8n: Authorization: Bearer CALENDARIO_API_TOKEN)
@@ -30,7 +33,8 @@ export async function POST(request: NextRequest) {
   const mensajes = armarMensajes(historial, mensaje, Number(body.message_id) || null);
 
   try {
-    return NextResponse.json(await responderCopiloto(mensajes));
+    const herramientas = [...HERRAMIENTAS, ...(await herramientasAcm())];
+    return NextResponse.json(await responderCopiloto(mensajes, herramientas));
   } catch (e: any) {
     console.error('copiloto:', e);
     return NextResponse.json(
