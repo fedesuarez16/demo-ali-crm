@@ -1,7 +1,9 @@
-// Tareas derivadas del CRM, sin tabla propia: una tarea sale de
+// Tareas derivadas del CRM: una tarea sale de
 //   1. un lead que está en una columna del kanban que implica una acción (llamada, visita, ...), o
 //   2. un evento del calendario vinculado a un lead (tiene hora exacta y gana sobre la columna).
-// El vencimiento de (1) se estima desde la última interacción + un plazo según el tipo.
+// El vencimiento de (1) se estima desde la última interacción + un plazo (7 días por defecto).
+// Lo que hace la persona sobre la tarea (realizarla, posponerla, cambiarle el plazo o la fecha)
+// se guarda en `tareas_seguimiento` y se superpone a lo derivado.
 
 import { canonicalEstado } from '@/app/services/columnService';
 
@@ -15,15 +17,9 @@ export const TIPOS_TAREA: { tipo: TipoTarea; label: string }[] = [
   { tipo: 'busqueda', label: 'Búsquedas a revisar' },
 ];
 
-/** Días desde la última interacción hasta que la tarea vence */
-const PLAZO_DIAS: Record<TipoTarea, number> = {
-  llamada: 0,
-  visita: 1,
-  reunion: 1,
-  contactar: 3,
-  busqueda: 7,
-};
-const PLAZO_CALIENTE_DIAS = 1;
+/** Plazo por defecto entre la última interacción (o el último "posponer") y el vencimiento */
+export const PLAZO_DEFAULT_DIAS = 7;
+export const PLAZO_MAX_DIAS = 365;
 
 const ZONA = 'America/Argentina/Buenos_Aires';
 const DIA_MS = 86_400_000;
@@ -61,6 +57,19 @@ export interface EventoTarea {
   lead_telefono: string | null;
 }
 
+export type EstadoTarea = 'pendiente' | 'realizada';
+
+/** Fila de `tareas_seguimiento`: lo que la persona decidió sobre una tarea */
+export interface SeguimientoTarea {
+  tarea_key: string; // lead-<id> o ev-<id>
+  columna: string | null; // columna del lead al guardarlo; si el lead se mueve, es otra tarea
+  estado: EstadoTarea;
+  plazo_dias: number;
+  vence_at: string | null; // ISO UTC; null = calculado desde la última interacción
+  vence_con_hora: boolean;
+  realizada_at: string | null;
+}
+
 export interface Tarea {
   key: string;
   leadId: string;
@@ -70,52 +79,74 @@ export interface Tarea {
   columna: string | null;
   titulo: string;
   vence: string; // ISO UTC
-  conHora: boolean; // true = hora exacta del calendario; false = fecha estimada
+  conHora: boolean; // true = hora exacta (calendario o fijada a mano); false = solo cuenta el día
   origen: 'columna' | 'calendario';
+  estado: EstadoTarea;
+  plazoDias: number;
+  realizadaAt: string | null;
 }
 
 /** Los timestamps "without time zone" de Supabase llegan sin sufijo y están en UTC */
-function parsearUtc(valor: string | undefined): Date | null {
+function parsearUtc(valor: string | undefined | null): Date | null {
   if (!valor) return null;
   const conZona = /[zZ]|[+-]\d{2}:?\d{2}$/.test(valor) ? valor : `${valor}Z`;
   const d = new Date(conZona);
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
-function plazoDias(tipo: TipoTarea, columna: string): number {
-  return canonicalEstado(columna) === 'caliente' ? PLAZO_CALIENTE_DIAS : PLAZO_DIAS[tipo];
-}
+export function construirTareas(
+  leads: LeadTarea[],
+  eventos: EventoTarea[],
+  ahora: Date,
+  seguimientos: SeguimientoTarea[] = [],
+): Tarea[] {
+  const porKey = new Map(seguimientos.map((s) => [s.tarea_key, s]));
 
-export function construirTareas(leads: LeadTarea[], eventos: EventoTarea[], ahora: Date): Tarea[] {
-  const tareas: Tarea[] = eventos.map((e) => ({
-    key: `ev-${e.id}`,
-    leadId: String(e.lead_id),
-    nombre: e.lead_nombre || 'Sin nombre',
-    telefono: e.lead_telefono || '',
-    tipo: e.tipo,
-    columna: null,
-    titulo: e.titulo,
-    vence: new Date(e.inicio).toISOString(),
-    conHora: true,
-    origen: 'calendario',
-  }));
+  const tareas: Tarea[] = eventos.map((e) => {
+    const key = `ev-${e.id}`;
+    const s = porKey.get(key);
+    return {
+      key,
+      leadId: String(e.lead_id),
+      nombre: e.lead_nombre || 'Sin nombre',
+      telefono: e.lead_telefono || '',
+      tipo: e.tipo,
+      columna: null,
+      titulo: e.titulo,
+      vence: new Date(e.inicio).toISOString(), // la hora la manda el calendario
+      conHora: true,
+      origen: 'calendario',
+      estado: s?.estado ?? 'pendiente',
+      plazoDias: s?.plazo_dias ?? PLAZO_DEFAULT_DIAS,
+      realizadaAt: s?.realizada_at ?? null,
+    };
+  });
   const conEvento = new Set(tareas.map((t) => t.leadId));
 
   for (const l of leads) {
     const tipo = tipoTareaDeColumna(l.estado);
     if (!tipo || conEvento.has(String(l.id))) continue;
+    const key = `lead-${l.id}`;
+    const guardado = porKey.get(key);
+    // Si el lead cambió de columna desde que se guardó, es otra tarea: arranca de cero
+    const s = guardado && canonicalEstado(guardado.columna) === canonicalEstado(l.estado) ? guardado : undefined;
+    const plazoDias = s?.plazo_dias ?? PLAZO_DEFAULT_DIAS;
     const base = parsearUtc(l.ultima_interaccion) ?? parsearUtc(l.created_at) ?? ahora;
+    const venceGuardado = parsearUtc(s?.vence_at);
     tareas.push({
-      key: `lead-${l.id}`,
+      key,
       leadId: String(l.id),
       nombre: l.nombre || 'Sin nombre',
       telefono: l.telefono,
       tipo,
       columna: l.estado,
       titulo: l.estado,
-      vence: new Date(base.getTime() + plazoDias(tipo, l.estado) * DIA_MS).toISOString(),
-      conHora: false,
+      vence: (venceGuardado ?? new Date(base.getTime() + plazoDias * DIA_MS)).toISOString(),
+      conHora: venceGuardado ? Boolean(s?.vence_con_hora) : false,
       origen: 'columna',
+      estado: s?.estado ?? 'pendiente',
+      plazoDias,
+      realizadaAt: s?.realizada_at ?? null,
     });
   }
   return tareas.sort((a, b) => a.vence.localeCompare(b.vence));
@@ -128,25 +159,65 @@ export function diaLocal(fecha: Date | string): string {
   return formatoDia.format(typeof fecha === 'string' ? new Date(fecha) : fecha);
 }
 
-export interface TareasAgrupadas {
-  vencidas: Tarea[];
-  hoy: Tarea[];
-  manana: Tarea[];
-  proximas: Tarea[];
+export type Solapa = 'pendientes' | 'vencidas' | 'realizadas';
+export type TareasAgrupadas = Record<Solapa, Tarea[]>;
+
+/** Con hora exacta vence al pasar la hora; sin hora, recién cuando termina el día */
+export function estaVencida(t: Tarea, ahora: Date): boolean {
+  return t.conHora ? t.vence < ahora.toISOString() : diaLocal(t.vence) < diaLocal(ahora);
+}
+
+export function solapaDeTarea(t: Tarea, ahora: Date): Solapa {
+  if (t.estado === 'realizada') return 'realizadas';
+  return estaVencida(t, ahora) ? 'vencidas' : 'pendientes';
 }
 
 export function agruparTareas(tareas: Tarea[], ahora: Date): TareasAgrupadas {
-  const hoy = diaLocal(ahora);
-  const manana = diaLocal(new Date(ahora.getTime() + DIA_MS));
-  const g: TareasAgrupadas = { vencidas: [], hoy: [], manana: [], proximas: [] };
-  for (const t of [...tareas].sort((a, b) => a.vence.localeCompare(b.vence))) {
-    const dia = diaLocal(t.vence);
-    if (dia < hoy) g.vencidas.push(t);
-    else if (dia === hoy) g.hoy.push(t);
-    else if (dia === manana) g.manana.push(t);
-    else g.proximas.push(t);
-  }
+  const g: TareasAgrupadas = { pendientes: [], vencidas: [], realizadas: [] };
+  for (const t of [...tareas].sort((a, b) => a.vence.localeCompare(b.vence))) g[solapaDeTarea(t, ahora)].push(t);
   // Las vencidas más recientes primero: son las más recuperables
   g.vencidas.reverse();
+  g.realizadas.sort((a, b) => (b.realizadaAt ?? '').localeCompare(a.realizadaAt ?? ''));
   return g;
+}
+
+export type AccionTarea =
+  | { accion: 'posponer' }
+  | { accion: 'realizada' }
+  | { accion: 'pendiente' }
+  | { accion: 'plazo'; dias: number }
+  | { accion: 'vence'; vence: string };
+
+export function plazoValido(dias: unknown): dias is number {
+  return Number.isInteger(dias) && (dias as number) >= 1 && (dias as number) <= PLAZO_MAX_DIAS;
+}
+
+/** Devuelve la fila de `tareas_seguimiento` que resulta de aplicar la acción */
+export function aplicarAccion(t: Tarea, a: AccionTarea, ahora: Date): SeguimientoTarea {
+  const actual: SeguimientoTarea = {
+    tarea_key: t.key,
+    columna: t.columna,
+    estado: t.estado,
+    plazo_dias: t.plazoDias,
+    vence_at: t.vence,
+    vence_con_hora: t.origen === 'columna' && t.conHora,
+    realizada_at: t.realizadaAt,
+  };
+  const enDias = (dias: number) => new Date(ahora.getTime() + dias * DIA_MS).toISOString();
+  switch (a.accion) {
+    case 'posponer':
+      return { ...actual, estado: 'pendiente', realizada_at: null, vence_at: enDias(t.plazoDias), vence_con_hora: false };
+    case 'realizada':
+      return { ...actual, estado: 'realizada', realizada_at: ahora.toISOString() };
+    case 'pendiente':
+      return { ...actual, estado: 'pendiente', realizada_at: null, vence_at: enDias(t.plazoDias), vence_con_hora: false };
+    case 'plazo':
+      if (!plazoValido(a.dias)) throw new Error(`Plazo inválido: ${a.dias}`);
+      return { ...actual, plazo_dias: a.dias, vence_at: enDias(a.dias), vence_con_hora: false };
+    case 'vence': {
+      const d = parsearUtc(a.vence);
+      if (!d) throw new Error(`Fecha inválida: ${a.vence}`);
+      return { ...actual, vence_at: d.toISOString(), vence_con_hora: true };
+    }
+  }
 }

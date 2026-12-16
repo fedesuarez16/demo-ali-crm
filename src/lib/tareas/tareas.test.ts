@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { agruparTareas, construirTareas, tipoTareaDeColumna, type EventoTarea, type LeadTarea } from './tareas';
+import {
+  agruparTareas,
+  aplicarAccion,
+  construirTareas,
+  tipoTareaDeColumna,
+  type EventoTarea,
+  type LeadTarea,
+  type SeguimientoTarea,
+} from './tareas';
 
 // 12/12/2026 15:00 en Buenos Aires (UTC-3)
 const AHORA = new Date('2026-12-12T18:00:00Z');
@@ -38,36 +46,41 @@ describe('tipoTareaDeColumna', () => {
   );
 });
 
+const evento = (p: Partial<EventoTarea> = {}): EventoTarea => ({
+  id: 9,
+  lead_id: 1,
+  titulo: 'Visita Calle 7',
+  inicio: '2026-12-13T14:00:00Z',
+  tipo: 'visita',
+  lead_nombre: 'Lead 1',
+  lead_telefono: '549221',
+  ...p,
+});
+
+const seg = (p: Partial<SeguimientoTarea> & { tarea_key: string }): SeguimientoTarea => ({
+  columna: null,
+  estado: 'pendiente',
+  plazo_dias: 7,
+  vence_at: null,
+  vence_con_hora: false,
+  realizada_at: null,
+  ...p,
+});
+
 describe('construirTareas', () => {
   it('ignora leads en columnas sin tarea', () => {
     expect(construirTareas([lead({ id: '1', estado: 'frío' })], [], AHORA)).toEqual([]);
   });
 
-  it('calcula el vencimiento según el tipo desde la última interacción', () => {
+  it('por defecto vence a los 7 días de la última interacción, sea cual sea el tipo', () => {
     const [llamada, busqueda] = construirTareas(
       [lead({ id: '1', estado: 'llamada' }), lead({ id: '2', estado: 'busqueda' })],
       [],
       AHORA,
     );
-    expect(llamada.tipo).toBe('llamada');
-    expect(llamada.vence).toBe('2026-12-12T12:00:00.000Z');
+    expect(llamada).toMatchObject({ tipo: 'llamada', estado: 'pendiente', plazoDias: 7, conHora: false });
+    expect(llamada.vence).toBe('2026-12-19T12:00:00.000Z');
     expect(busqueda.vence).toBe('2026-12-19T12:00:00.000Z');
-    expect(llamada.conHora).toBe(false);
-  });
-
-  it('el evento del calendario reemplaza a la tarea derivada de la columna del mismo lead', () => {
-    const ev: EventoTarea = {
-      id: 9,
-      lead_id: 1,
-      titulo: 'Visita Calle 7',
-      inicio: '2026-12-13T14:00:00Z',
-      tipo: 'visita',
-      lead_nombre: 'Lead 1',
-      lead_telefono: '549221',
-    };
-    const tareas = construirTareas([lead({ id: '1', estado: 'llamada' })], [ev], AHORA);
-    expect(tareas).toHaveLength(1);
-    expect(tareas[0]).toMatchObject({ origen: 'calendario', tipo: 'visita', conHora: true, vence: '2026-12-13T14:00:00.000Z' });
   });
 
   it('sin última interacción usa la fecha de creación', () => {
@@ -76,39 +89,136 @@ describe('construirTareas', () => {
       [],
       AHORA,
     );
-    expect(t.vence).toBe('2026-12-02T10:00:00.000Z');
+    expect(t.vence).toBe('2026-12-08T10:00:00.000Z');
+  });
+
+  it('el evento del calendario reemplaza a la tarea derivada de la columna del mismo lead', () => {
+    const tareas = construirTareas([lead({ id: '1', estado: 'llamada' })], [evento()], AHORA);
+    expect(tareas).toHaveLength(1);
+    expect(tareas[0]).toMatchObject({ origen: 'calendario', tipo: 'visita', conHora: true, vence: '2026-12-13T14:00:00.000Z' });
+  });
+
+  it('usa el plazo guardado del lead en vez de los 7 días', () => {
+    const [t] = construirTareas([lead({ id: '1', estado: 'llamada' })], [], AHORA, [
+      seg({ tarea_key: 'lead-1', columna: 'llamada', plazo_dias: 2 }),
+    ]);
+    expect(t.plazoDias).toBe(2);
+    expect(t.vence).toBe('2026-12-14T12:00:00.000Z');
+  });
+
+  it('el vencimiento guardado gana sobre el calculado', () => {
+    const [t] = construirTareas([lead({ id: '1', estado: 'llamada' })], [], AHORA, [
+      seg({ tarea_key: 'lead-1', columna: 'llamada', estado: 'realizada', vence_at: '2026-12-30T15:00:00.000Z', vence_con_hora: true, realizada_at: '2026-12-12T17:00:00.000Z' }),
+    ]);
+    expect(t).toMatchObject({ estado: 'realizada', vence: '2026-12-30T15:00:00.000Z', conHora: true, realizadaAt: '2026-12-12T17:00:00.000Z' });
+  });
+
+  it('si el lead cambió de columna, el seguimiento viejo no aplica: es una tarea nueva', () => {
+    const [t] = construirTareas([lead({ id: '1', estado: 'visita' })], [], AHORA, [
+      seg({ tarea_key: 'lead-1', columna: 'llamada', estado: 'realizada', plazo_dias: 2 }),
+    ]);
+    expect(t).toMatchObject({ estado: 'pendiente', plazoDias: 7 });
+  });
+
+  it('en un evento del calendario toma el estado pero no mueve la hora', () => {
+    const [t] = construirTareas([], [evento()], AHORA, [
+      seg({ tarea_key: 'ev-9', estado: 'realizada', vence_at: '2026-12-30T15:00:00.000Z' }),
+    ]);
+    expect(t).toMatchObject({ estado: 'realizada', vence: '2026-12-13T14:00:00.000Z' });
   });
 });
 
 describe('agruparTareas', () => {
-  it('separa vencidas, hoy, mañana y próximas en hora de Buenos Aires', () => {
+  it('separa pendientes, vencidas y realizadas', () => {
     const tareas = construirTareas(
       [
-        lead({ id: 'v', estado: 'caliente', ultima_interaccion: '2026-12-10T09:00:00' }), // vence 11/12 06:00 AR (las fechas sin zona de Supabase son UTC)
-        lead({ id: 'h', estado: 'llamada', ultima_interaccion: '2026-12-12T20:00:00' }), // hoy más tarde
-        lead({ id: 'h2', estado: 'llamada', ultima_interaccion: '2026-12-12T08:00:00' }), // hoy, ya pasó la hora: sigue siendo hoy
-        lead({ id: 'm', estado: 'visita', ultima_interaccion: '2026-12-12T23:30:00' }), // 13/12
+        lead({ id: 'v', estado: 'caliente', ultima_interaccion: '2026-12-01T09:00:00' }), // venció el 8/12
+        lead({ id: 'h', estado: 'llamada', ultima_interaccion: '2026-12-05T08:00:00' }), // vence hoy, ya pasó la hora: sigue pendiente
         lead({ id: 'p', estado: 'busqueda' }), // 19/12
+        lead({ id: 'r', estado: 'visita', ultima_interaccion: '2026-11-01T12:00:00' }), // vencida pero realizada
       ],
       [],
       AHORA,
+      [seg({ tarea_key: 'lead-r', columna: 'visita', estado: 'realizada', realizada_at: '2026-12-10T12:00:00Z' })],
     );
     const g = agruparTareas(tareas, AHORA);
     expect(g.vencidas.map((t) => t.leadId)).toEqual(['v']);
-    expect(g.hoy.map((t) => t.leadId)).toEqual(['h2', 'h']);
-    expect(g.manana.map((t) => t.leadId)).toEqual(['m']);
-    expect(g.proximas.map((t) => t.leadId)).toEqual(['p']);
+    expect(g.pendientes.map((t) => t.leadId)).toEqual(['h', 'p']);
+    expect(g.realizadas.map((t) => t.leadId)).toEqual(['r']);
   });
 
-  it('ordena las vencidas de la más reciente a la más vieja', () => {
+  it('con hora exacta vence en cuanto pasa la hora', () => {
+    const tareas = construirTareas([], [evento({ inicio: '2026-12-12T17:00:00Z' })], AHORA);
+    expect(agruparTareas(tareas, AHORA).vencidas).toHaveLength(1);
+  });
+
+  it('ordena las vencidas y las realizadas de la más reciente a la más vieja', () => {
     const tareas = construirTareas(
       [
         lead({ id: 'vieja', estado: 'tibio', ultima_interaccion: '2026-09-01T12:00:00' }),
-        lead({ id: 'reciente', estado: 'tibio', ultima_interaccion: '2026-12-05T12:00:00' }),
+        lead({ id: 'reciente', estado: 'tibio', ultima_interaccion: '2026-12-01T12:00:00' }),
+        lead({ id: 'r1', estado: 'visita' }),
+        lead({ id: 'r2', estado: 'visita' }),
       ],
       [],
       AHORA,
+      [
+        seg({ tarea_key: 'lead-r1', columna: 'visita', estado: 'realizada', realizada_at: '2026-12-01T12:00:00Z' }),
+        seg({ tarea_key: 'lead-r2', columna: 'visita', estado: 'realizada', realizada_at: '2026-12-11T12:00:00Z' }),
+      ],
     );
-    expect(agruparTareas(tareas, AHORA).vencidas.map((t) => t.leadId)).toEqual(['reciente', 'vieja']);
+    const g = agruparTareas(tareas, AHORA);
+    expect(g.vencidas.map((t) => t.leadId)).toEqual(['reciente', 'vieja']);
+    expect(g.realizadas.map((t) => t.leadId)).toEqual(['r2', 'r1']);
+  });
+});
+
+describe('aplicarAccion', () => {
+  const [base] = construirTareas([lead({ id: '1', estado: 'llamada' })], [], AHORA, [
+    seg({ tarea_key: 'lead-1', columna: 'llamada', plazo_dias: 3 }),
+  ]);
+
+  it('posponer corre el vencimiento un plazo desde ahora', () => {
+    expect(aplicarAccion(base, { accion: 'posponer' }, AHORA)).toEqual(
+      seg({ tarea_key: 'lead-1', columna: 'llamada', plazo_dias: 3, vence_at: '2026-12-15T18:00:00.000Z' }),
+    );
+  });
+
+  it('realizada guarda cuándo se hizo y conserva el vencimiento', () => {
+    expect(aplicarAccion(base, { accion: 'realizada' }, AHORA)).toMatchObject({
+      estado: 'realizada',
+      realizada_at: AHORA.toISOString(),
+      vence_at: base.vence,
+    });
+  });
+
+  it('volver a pendiente reabre con un plazo nuevo desde ahora', () => {
+    const [hecha] = construirTareas([lead({ id: '1', estado: 'llamada' })], [], AHORA, [
+      seg({ tarea_key: 'lead-1', columna: 'llamada', estado: 'realizada', realizada_at: '2026-12-01T00:00:00Z' }),
+    ]);
+    expect(aplicarAccion(hecha, { accion: 'pendiente' }, AHORA)).toMatchObject({
+      estado: 'pendiente',
+      realizada_at: null,
+      vence_at: '2026-12-19T18:00:00.000Z',
+    });
+  });
+
+  it('cambiar el plazo lo guarda y recalcula el vencimiento desde ahora', () => {
+    expect(aplicarAccion(base, { accion: 'plazo', dias: 14 }, AHORA)).toMatchObject({
+      plazo_dias: 14,
+      vence_at: '2026-12-26T18:00:00.000Z',
+      vence_con_hora: false,
+    });
+  });
+
+  it('fijar fecha y hora exacta', () => {
+    expect(aplicarAccion(base, { accion: 'vence', vence: '2026-12-20T13:30:00.000Z' }, AHORA)).toMatchObject({
+      vence_at: '2026-12-20T13:30:00.000Z',
+      vence_con_hora: true,
+    });
+  });
+
+  it('rechaza plazos inválidos', () => {
+    expect(() => aplicarAccion(base, { accion: 'plazo', dias: 0 }, AHORA)).toThrow();
   });
 });
