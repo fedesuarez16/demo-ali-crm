@@ -534,7 +534,7 @@ const LeadDetailSidebar: React.FC<LeadDetailSidebarProps> = ({
     try {
       const data = await setCalificacionAuto(capturedId, activar);
       if (!data) {
-        alert('Error al actualizar la calificación automática. Intenta nuevamente.');
+        alert('Error al actualizar la calificación manual con IA. Intenta nuevamente.');
         return;
       }
       const fresh = await getLeadById(capturedId);
@@ -546,11 +546,11 @@ const LeadDetailSidebar: React.FC<LeadDetailSidebarProps> = ({
       if (!activar) setCalificacionMsg(null);
       else if (r?.aplicado) setCalificacionMsg(`Movido de "${r.estado_anterior}" a "${r.estado_sugerido}": ${r.motivo}`);
       else if (r) setCalificacionMsg(`Sigue en "${r.estado_anterior}" (${r.razon_no_aplicado}). ${r.motivo}`);
-      else if (data.status === 'sin_conversacion') setCalificacionMsg('Activada. No encontré la conversación en Chatwoot: se calificará con el próximo mensaje.');
-      else setCalificacionMsg('Activada. Se calificará con el próximo mensaje.');
+      else if (data.status === 'sin_conversacion') setCalificacionMsg('Activada. No encontré la conversación en Chatwoot: se calificará cuando el lead mande 4 mensajes.');
+      else setCalificacionMsg('Activada. Se calificará cuando el lead mande 4 mensajes.');
     } catch (e) {
       console.error('Error toggling calificación automática:', e);
-      alert('Error al actualizar la calificación automática.');
+      alert('Error al actualizar la calificación manual con IA.');
     } finally {
       setIsUpdatingCalificacion(false);
     }
@@ -744,7 +744,7 @@ const LeadDetailSidebar: React.FC<LeadDetailSidebarProps> = ({
                       ? 'text-red-700 border-red-200 hover:bg-red-50'
                       : 'text-blue-700 border-blue-200 hover:bg-blue-50'
                   )}
-                  title="El LLM mueve al lead de columna según los últimos 5 mensajes, aunque esté en una columna asignada a mano"
+                  title="Califica ya con IA y deja que lo siga moviendo cada 4 mensajes, aunque esté en una columna asignada a mano"
                 >
                   {isUpdatingCalificacion ? (
                     <div className="animate-spin rounded-full h-3 w-3 border-b-2 border-current mr-2"></div>
@@ -756,8 +756,8 @@ const LeadDetailSidebar: React.FC<LeadDetailSidebarProps> = ({
                   {isUpdatingCalificacion && !localLead?.calificacion_auto
                     ? 'Calificando...'
                     : localLead?.calificacion_auto
-                      ? 'Desactivar calificación automática'
-                      : 'Activar calificación automática'}
+                      ? 'Desactivar calificación manual con IA'
+                      : 'Activar calificación manual con IA'}
                 </Button>
                 {calificacionMsg && (
                   <p className="text-xs text-muted-foreground mt-1">{calificacionMsg}</p>
