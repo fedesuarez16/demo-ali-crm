@@ -1,10 +1,10 @@
-// Herramientas de ACM (análisis comparativo de mercado / tasación) que viven en OTRO sistema: el backend
-// de búsquedas (PropSearch). Las definiciones se piden al backend en vez de copiarlas acá, así no se
+// Herramientas que viven en OTRO sistema, el backend de búsquedas (PropSearch): búsqueda de propiedades en
+// portales y ACM (análisis comparativo de mercado / tasación). Las definiciones se piden al backend en vez de copiarlas acá, así no se
 // desincronizan; cada `ejecutar` es un POST a ese backend.
 //
 // Env (server-only): PROPSEARCH_API_URL (base del backend, sin /api/v1) y PROPSEARCH_API_TOKEN (el
 // COPILOT_SERVICE_TOKEN del backend). Sin alguna de las dos, o con el backend caído, el copiloto sigue
-// andando sin ACM.
+// andando sin ellas.
 
 import type { Herramienta } from './herramientas';
 
@@ -24,7 +24,7 @@ const TIMEOUT_EJECUCION_MS = 240_000;
 
 let cache: { hasta: number; herramientas: Herramienta[] } | null = null;
 
-/** Herramientas de ACM para el agente (cacheadas 10 min). */
+/** Herramientas de PropSearch (búsquedas y ACM) para el agente (cacheadas 10 min). */
 export async function herramientasAcm(): Promise<Herramienta[]> {
   if (cache && cache.hasta > Date.now()) return cache.herramientas;
   const herramientas = await cargarHerramientasAcm({ env: process.env, fetchFn: fetch });
@@ -48,7 +48,7 @@ export async function cargarHerramientasAcm({ env, fetchFn }: { env: Env; fetchF
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     defs = (await res.json()).tools ?? [];
   } catch (e: any) {
-    console.error('copiloto: no se pudieron cargar las herramientas de ACM:', e?.message ?? e);
+    console.error('copiloto: no se pudieron cargar las herramientas de PropSearch:', e?.message ?? e);
     return [];
   }
 
@@ -64,8 +64,8 @@ export async function cargarHerramientasAcm({ env, fetchFn }: { env: Env; fetchF
         signal: AbortSignal.timeout(TIMEOUT_EJECUCION_MS),
       });
       const data = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(data?.detail ?? `El sistema de ACM respondió ${res.status}`);
-      if (data?.error) throw new Error(data.resultado?.error ?? 'El sistema de ACM devolvió un error');
+      if (!res.ok) throw new Error(data?.detail ?? `PropSearch respondió ${res.status}`);
+      if (data?.error) throw new Error(data.resultado?.error ?? 'PropSearch devolvió un error');
       return data?.resultado ?? null;
     },
   }));
