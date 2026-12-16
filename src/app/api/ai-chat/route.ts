@@ -277,7 +277,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'El mensaje no puede estar vacío.' }, { status: 400 });
   }
 
-  const assistantId = typeof body.assistantId === 'string' && body.assistantId.trim().length > 0 ? body.assistantId.trim() : 'tasador';
+  const assistantId = typeof body.assistantId === 'string' && body.assistantId.trim().length > 0 ? body.assistantId.trim() : MODELOS_ASSISTANT_ID;
 
   const model = process.env.OPENAI_MODEL || 'gpt-4.1';
   let conversationId =

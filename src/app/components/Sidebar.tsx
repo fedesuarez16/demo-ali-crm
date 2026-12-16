@@ -92,9 +92,7 @@ const menuCategories: MenuCategory[] = [
   {
     name: 'Asistentes',
     items: [
-      { name: 'Cotizaciones', path: '/asistente?assistantId=tasador', icon: Calculator },
-      { name: 'Documentación', path: '/asistente?assistantId=ventas', icon: BookOpen },
-      { name: 'Modelos', path: '/asistente?assistantId=modelos', icon: LayoutTemplate },
+      { name: 'Documentación', path: '/asistente', icon: BookOpen },
     ],
   },
   {
