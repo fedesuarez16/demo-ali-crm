@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertTriangle,
+  Bot,
   CalendarClock,
   CalendarDays,
   Check,
@@ -41,6 +42,7 @@ import {
   type AccionTarea,
   type EventoTarea,
   type LeadTarea,
+  type RecontactoTarea,
   type SeguimientoTarea,
   type Solapa,
   type Tarea,
@@ -59,6 +61,7 @@ const ICONO_TIPO: Record<TipoTarea, LucideIcon> = {
   reunion: Handshake,
   contactar: UserRound,
   busqueda: SearchCheck,
+  recontacto: Bot,
 };
 
 const POR_PAGINA = 50;
@@ -106,7 +109,8 @@ function TareaFila({
   const Icono = ICONO_TIPO[t.tipo];
   const telefono = t.telefono.replace(/\D/g, '');
   const realizada = t.estado === 'realizada';
-  const deColumna = t.origen === 'columna';
+  // Columna y Miranda se pueden posponer y reprogramar; el calendario manda su propia hora
+  const deColumna = t.origen !== 'calendario';
   return (
     <li className="flex flex-wrap items-center gap-3 px-4 py-3">
       <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-muted">
@@ -117,6 +121,12 @@ function TareaFila({
         <p className="truncate text-xs text-muted-foreground">
           {t.origen === 'calendario' ? (
             <span className="inline-flex items-center gap-1"><CalendarClock className="h-3 w-3" />{t.titulo}</span>
+          ) : t.origen === 'miranda' ? (
+            <span className="inline-flex items-center gap-1" title={t.cita ? `“${t.cita}”` : undefined}>
+              <Bot className="h-3 w-3" />
+              Miranda: {t.motivo}
+              {t.cita && <span className="italic">· “{t.cita}”</span>}
+            </span>
           ) : (
             <>Columna: {t.columna}</>
           )}
@@ -124,7 +134,9 @@ function TareaFila({
       </div>
       <div className="shrink-0 text-right">
         <p className={cn('text-xs font-medium', vencida ? 'text-red-600 dark:text-red-400' : 'text-foreground')}>{textoVencimiento(t, ahora)}</p>
-        {deColumna && !realizada && (
+        {t.origen === 'miranda' && !realizada ? (
+          <p className="text-[10px] text-muted-foreground">{t.fechaAproximada ? 'fecha estimada por el bot' : 'fecha que dijo el cliente'}</p>
+        ) : deColumna && !realizada && (
           <p className="text-[10px] text-muted-foreground">
             plazo {t.plazoDias} {t.plazoDias === 1 ? 'día' : 'días'}
           </p>
@@ -246,6 +258,7 @@ export default function TareasPage() {
   const [leads, setLeads] = useState<LeadTarea[]>([]);
   const [eventos, setEventos] = useState<EventoTarea[]>([]);
   const [seguimientos, setSeguimientos] = useState<SeguimientoTarea[]>([]);
+  const [recontactos, setRecontactos] = useState<RecontactoTarea[]>([]);
   const [cargando, setCargando] = useState(true);
   const [avisoCalendario, setAvisoCalendario] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -260,7 +273,7 @@ export default function TareasPage() {
   const cargar = useCallback(async () => {
     setCargando(true);
     setError(null);
-    const [leadsCrm, evs, segs] = await Promise.all([
+    const [leadsCrm, evs, segs, recs] = await Promise.all([
       getAllLeads(),
       fetch('/api/tareas/eventos')
         .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
@@ -279,6 +292,13 @@ export default function TareasPage() {
           setError('No se pudo leer el estado de las tareas: se muestran todas como pendientes.');
           return [] as SeguimientoTarea[];
         }),
+      fetch('/api/tareas/recontactos')
+        .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
+        .then((d: { recontactos: RecontactoTarea[] }) => d.recontactos)
+        .catch(() => {
+          setError('No se pudieron leer las tareas de Miranda.');
+          return [] as RecontactoTarea[];
+        }),
     ]);
     setAhora(new Date());
     setLeads(
@@ -293,6 +313,7 @@ export default function TareasPage() {
     );
     setEventos(evs);
     setSeguimientos(segs);
+    setRecontactos(recs);
     setCargando(false);
   }, []);
 
@@ -300,7 +321,7 @@ export default function TareasPage() {
     cargar();
   }, [cargar]);
 
-  const tareas = useMemo(() => construirTareas(leads, eventos, ahora, seguimientos), [leads, eventos, ahora, seguimientos]);
+  const tareas = useMemo(() => construirTareas(leads, eventos, ahora, seguimientos, recontactos), [leads, eventos, ahora, seguimientos, recontactos]);
 
   const accionar: Accionar = useCallback(async (t, a) => {
     const now = new Date();

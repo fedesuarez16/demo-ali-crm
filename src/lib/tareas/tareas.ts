@@ -1,13 +1,15 @@
 // Tareas derivadas del CRM: una tarea sale de
 //   1. un lead que está en una columna del kanban que implica una acción (llamada, visita, ...), o
-//   2. un evento del calendario vinculado a un lead (tiene hora exacta y gana sobre la columna).
+//   2. un evento del calendario vinculado a un lead (tiene hora exacta y gana sobre la columna), o
+//   3. un recontacto que el bot detectó en el chat ("vuelvo de vacaciones el 15"): tabla
+//      tareas_recontacto, "tareas Miranda". Mientras está pendiente reemplaza a la de la columna.
 // El vencimiento de (1) se estima desde la última interacción + un plazo (7 días por defecto).
 // Lo que hace la persona sobre la tarea (realizarla, posponerla, cambiarle el plazo o la fecha)
 // se guarda en `tareas_seguimiento` y se superpone a lo derivado.
 
 import { canonicalEstado } from '@/app/services/columnService';
 
-export type TipoTarea = 'llamada' | 'visita' | 'reunion' | 'contactar' | 'busqueda';
+export type TipoTarea = 'llamada' | 'visita' | 'reunion' | 'contactar' | 'busqueda' | 'recontacto';
 
 export const TIPOS_TAREA: { tipo: TipoTarea; label: string }[] = [
   { tipo: 'llamada', label: 'Llamadas' },
@@ -15,6 +17,7 @@ export const TIPOS_TAREA: { tipo: TipoTarea; label: string }[] = [
   { tipo: 'reunion', label: 'Reuniones' },
   { tipo: 'contactar', label: 'Clientes a contactar' },
   { tipo: 'busqueda', label: 'Búsquedas a revisar' },
+  { tipo: 'recontacto', label: 'Miranda' },
 ];
 
 /** Plazo por defecto entre la última interacción (o el último "posponer") y el vencimiento */
@@ -57,11 +60,23 @@ export interface EventoTarea {
   lead_telefono: string | null;
 }
 
+/** Fila de `tareas_recontacto` (solo las activas) con el lead */
+export interface RecontactoTarea {
+  id: number;
+  lead_id: number;
+  fecha: string; // YYYY-MM-DD, día en Buenos Aires
+  motivo: string;
+  cita: string | null;
+  fecha_aproximada: boolean;
+  lead_nombre: string | null;
+  lead_telefono: string | null;
+}
+
 export type EstadoTarea = 'pendiente' | 'realizada';
 
 /** Fila de `tareas_seguimiento`: lo que la persona decidió sobre una tarea */
 export interface SeguimientoTarea {
-  tarea_key: string; // lead-<id> o ev-<id>
+  tarea_key: string; // lead-<id>, ev-<id> o mi-<id>
   columna: string | null; // columna del lead al guardarlo; si el lead se mueve, es otra tarea
   estado: EstadoTarea;
   plazo_dias: number;
@@ -80,7 +95,10 @@ export interface Tarea {
   titulo: string;
   vence: string; // ISO UTC
   conHora: boolean; // true = hora exacta (calendario o fijada a mano); false = solo cuenta el día
-  origen: 'columna' | 'calendario';
+  origen: 'columna' | 'calendario' | 'miranda';
+  motivo?: string; // recontacto: qué dijo el cliente, para el asesor
+  cita?: string | null; // recontacto: frase textual del cliente
+  fechaAproximada?: boolean; // recontacto: la fecha la estimó el bot ("más adelante", "en octubre")
   estado: EstadoTarea;
   plazoDias: number;
   realizadaAt: string | null;
@@ -99,8 +117,36 @@ export function construirTareas(
   eventos: EventoTarea[],
   ahora: Date,
   seguimientos: SeguimientoTarea[] = [],
+  recontactos: RecontactoTarea[] = [],
 ): Tarea[] {
   const porKey = new Map(seguimientos.map((s) => [s.tarea_key, s]));
+
+  const miranda: Tarea[] = recontactos.map((r) => {
+    const key = `mi-${r.id}`;
+    const s = porKey.get(key);
+    const venceGuardado = parsearUtc(s?.vence_at);
+    return {
+      key,
+      leadId: String(r.lead_id),
+      nombre: r.lead_nombre || 'Sin nombre',
+      telefono: r.lead_telefono || '',
+      tipo: 'recontacto',
+      columna: null,
+      titulo: r.motivo,
+      // 09:00 de Buenos Aires del día que dijo el cliente
+      vence: (venceGuardado ?? new Date(`${r.fecha}T12:00:00.000Z`)).toISOString(),
+      conHora: venceGuardado ? Boolean(s?.vence_con_hora) : false,
+      origen: 'miranda',
+      estado: s?.estado ?? 'pendiente',
+      plazoDias: s?.plazo_dias ?? PLAZO_DEFAULT_DIAS,
+      realizadaAt: s?.realizada_at ?? null,
+      motivo: r.motivo,
+      cita: r.cita,
+      fechaAproximada: r.fecha_aproximada,
+    };
+  });
+  // El cliente pidió que lo contacten en otra fecha: la tarea de su columna no aplica hasta entonces
+  const conRecontacto = new Set(miranda.filter((t) => t.estado === 'pendiente').map((t) => t.leadId));
 
   const tareas: Tarea[] = eventos.map((e) => {
     const key = `ev-${e.id}`;
@@ -125,7 +171,7 @@ export function construirTareas(
 
   for (const l of leads) {
     const tipo = tipoTareaDeColumna(l.estado);
-    if (!tipo || conEvento.has(String(l.id))) continue;
+    if (!tipo || conEvento.has(String(l.id)) || conRecontacto.has(String(l.id))) continue;
     const key = `lead-${l.id}`;
     const guardado = porKey.get(key);
     // Si el lead cambió de columna desde que se guardó, es otra tarea: arranca de cero
@@ -149,7 +195,7 @@ export function construirTareas(
       realizadaAt: s?.realizada_at ?? null,
     });
   }
-  return tareas.sort((a, b) => a.vence.localeCompare(b.vence));
+  return [...tareas, ...miranda].sort((a, b) => a.vence.localeCompare(b.vence));
 }
 
 const formatoDia = new Intl.DateTimeFormat('en-CA', { timeZone: ZONA, year: 'numeric', month: '2-digit', day: '2-digit' });
@@ -200,7 +246,7 @@ export function aplicarAccion(t: Tarea, a: AccionTarea, ahora: Date): Seguimient
     estado: t.estado,
     plazo_dias: t.plazoDias,
     vence_at: t.vence,
-    vence_con_hora: t.origen === 'columna' && t.conHora,
+    vence_con_hora: t.origen !== 'calendario' && t.conHora,
     realizada_at: t.realizadaAt,
   };
   const enDias = (dias: number) => new Date(ahora.getTime() + dias * DIA_MS).toISOString();

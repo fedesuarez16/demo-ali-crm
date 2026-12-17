@@ -209,6 +209,154 @@
           "name": "Calificador CRM token"
         }
       }
+    },
+    {
+      "id": "c13e9e93-cda0-4120-ba43-6c3cf345aa36",
+      "name": "Recontacto - preparar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        400
+      ],
+      "parameters": {
+        "jsCode": "// ===================================================\n// RECONTACTO (\"TAREAS MIRANDA\") — CONFIGURACIÓN\n// ===================================================\n// Rama paralela al calificador, solo desde el agente (no desde el webhook del CRM, que responde\n// con el último nodo). Si el cliente dice que lo contacten en otra fecha o que pausa la búsqueda\n// hasta un momento (\"vuelvo de vacaciones el 15\", \"freno hasta octubre\"), guarda la fecha en\n// tareas_recontacto y el CRM la muestra en /tareas. No le manda nada al cliente.\n// Corre aunque el lead esté en una columna humana: no depende de \"¿Se puede calificar?\".\nconst MODELO = 'claude-haiku-5-5';\n\nconst input = $input.first().json;\nconst whatsappId = String(input.whatsapp_id || '').replace(/\\D/g, '');\nconst conversationId = String(input.conversation_id || '').trim();\n\nif (whatsappId.length < 10 || !conversationId) return [];\n\nreturn [{ json: { whatsapp_id: whatsappId, conversation_id: conversationId, MODELO } }];\n"
+      }
+    },
+    {
+      "id": "a953e1f2-3daa-42f1-adb8-ea16e8f657d2",
+      "name": "Recontacto - mensajes",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        400
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "Xfa8MNHwcRpVe1r7",
+          "name": "Header Auth account"
+        }
+      },
+      "parameters": {
+        "url": "=https://mia-chatwoot.w9weud.easypanel.host/api/v1/accounts/2/conversations/{{ $('Recontacto - preparar').first().json.conversation_id }}/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "ac93bb23-b3c1-4862-80e3-f8e8468e6988",
+      "name": "Recontacto - ¿menciona una fecha?",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        400
+      ],
+      "parameters": {
+        "jsCode": "// ===================================================\n// ¿EL CLIENTE MENCIONÓ UNA FECHA O UN \"MÁS ADELANTE\"?\n// ===================================================\n// Filtro barato antes del LLM: solo los mensajes del cliente de los últimos 30 minutos que\n// tienen alguna pista de tiempo. Si ninguno la tiene, no se llama a Claude.\nconst cfg = $('Recontacto - preparar').first().json;\nconst resp = $input.first().json;\nlet mensajes = [];\nif (Array.isArray(resp)) mensajes = resp;\nelse if (Array.isArray(resp.payload)) mensajes = resp.payload;\nelse if (Array.isArray(resp.data)) mensajes = resp.data;\n\n// message_type: 0 = entrante (cliente), 1 = saliente (asesor/bot)\nconst validos = mensajes\n  .filter(m => !m.private && (m.message_type === 0 || m.message_type === 1) && String(m.content || '').trim())\n  .sort((a, b) => (a.created_at || 0) - (b.created_at || 0));\n\nconst VENTANA_SEG = 30 * 60;\nconst ahoraSeg = Math.floor(Date.now() / 1000);\nconst normalizar = (s) => String(s).normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase();\n\nconst PISTAS = new RegExp('\\\\b(' + [\n  'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'setiembre', 'octubre', 'noviembre', 'diciembre',\n  'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado', 'domingo',\n  'vacacion\\\\w*', 'viaj\\\\w*', 'vuelvo', 'volvemos', 'vuelva', 'regres\\\\w*', 'retom\\\\w*',\n  'mas adelante', 'despues de', 'frene', 'frenamos', 'freno', 'pausa\\\\w*', 'posterg\\\\w*', 'pospon\\\\w*',\n  'semana que viene', 'proxima semana', 'mes que viene', 'proximo mes', 'ano que viene', 'proximo ano',\n  'en (unos|unas|un par de) (dias|semanas|meses)', 'en \\\\d+ (dias|semanas|meses)', 'en (una|un) (semana|mes)',\n  'fin de mes', 'fines de', 'principios? de', 'mediados de',\n  'las fiestas', 'navidad', 'ano nuevo', 'reyes', 'verano', 'invierno', 'primavera', 'otono',\n  'contact\\\\w*me', 'escrib\\\\w*me', 'llam\\\\w*me', 'avis\\\\w*me', 'te aviso', 'les aviso', 'hablamos',\n  '\\\\d{1,2}/\\\\d{1,2}',\n].join('|') + ')\\\\b');\n\nconst candidato = validos\n  .filter(m => m.message_type === 0 && ahoraSeg - (m.created_at || 0) <= VENTANA_SEG)\n  .reverse()\n  .find(m => PISTAS.test(normalizar(m.content)));\n\nif (!candidato) return [];\n\nconst ZONA = 'America/Argentina/Buenos_Aires';\nconst hoy = new Intl.DateTimeFormat('en-CA', { timeZone: ZONA, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());\nconst diaSemana = new Intl.DateTimeFormat('es-AR', { timeZone: ZONA, weekday: 'long' }).format(new Date());\nconst fechaCorta = (ts) => new Date((ts || 0) * 1000).toLocaleString('es-AR', {\n  timeZone: ZONA, day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',\n});\n\nconst conversacion = validos\n  .slice(-6)\n  .map(m => '[' + fechaCorta(m.created_at) + '] ' + (m.message_type === 0 ? 'Cliente' : 'Asesor') + ': ' + String(m.content).trim().slice(0, 800))\n  .join('\\n');\n\nconst system = `Leés conversaciones de WhatsApp entre una inmobiliaria y sus clientes. Tu única tarea es detectar si el CLIENTE pidió o aceptó que lo vuelvan a contactar más adelante, o avisó que pausa la búsqueda o no está disponible hasta un momento futuro (vacaciones, viaje, mudanza, cobro, venta de otra propiedad, etc.). Con eso el asesor agenda una tarea para escribirle ese día; al cliente no se le manda nada automático.\n\nFecha (formato YYYY-MM-DD, siempre posterior a hoy):\n- Fecha exacta (\"el 15 de enero\", \"el 5/3\") → esa fecha; si ya pasó este año, la del año próximo.\n- Vuelve de un viaje o vacaciones un día X → el día siguiente a X.\n- Solo un mes (\"en octubre\", \"hasta octubre\") → el día 1 de ese mes, la próxima vez que llegue.\n- \"Después de las fiestas\", \"después de año nuevo\", \"después de reyes\" → el 7 de enero próximo. \"Después del verano\" → el 1 de marzo próximo.\n- Plazos relativos (\"en 2 semanas\", \"en un mes\", \"la semana que viene\") → sumalos a hoy; \"la semana que viene\" → el lunes próximo.\n- Vago, sin plazo (\"más adelante\", \"en un tiempo\", \"cuando esté listo te aviso\" sin fecha) → hoy + 30 días.\n- fecha_aproximada = true si la fecha la estimaste vos (mes solo, estación, plazo vago); false si el cliente dio un día concreto o un plazo exacto.\n\nNO es recontacto (recontactar = false):\n- El cliente coordina una visita o llamada concreta (eso va por el calendario).\n- Dice que ya no le interesa, que ya compró/alquiló o que trabaja con otro agente.\n- El que propone el plazo es el asesor y el cliente no lo acepta.\n- Habla de horarios del mismo día o de fechas de otra cosa (entrega de una obra, vencimiento de un contrato) sin pedir que lo contacten.\n\nmotivo: frase corta en tercera persona para el asesor, por ejemplo \"Vuelve de vacaciones\", \"Retoma la búsqueda en octubre\", \"Pidió que le escriban en 2 semanas\".\ncita: copiá textual la frase del cliente que lo indica (máximo 200 caracteres).\nSi recontactar es false, devolvé fecha, motivo y cita vacíos.`;\n\nconst user = 'Hoy es ' + diaSemana + ' ' + hoy + ' (hora de Argentina).\\n\\n'\n  + 'Conversación (lo más reciente al final):\\n' + conversacion + '\\n\\n'\n  + 'Mensaje del cliente a evaluar:\\n\"' + String(candidato.content).trim().slice(0, 1500) + '\"';\n\nconst body = {\n  model: cfg.MODELO,\n  max_tokens: 1000,\n  system,\n  messages: [{ role: 'user', content: user }],\n  output_config: {\n    effort: 'low',\n    format: {\n      type: 'json_schema',\n      schema: {\n        type: 'object',\n        additionalProperties: false,\n        required: ['recontactar', 'fecha', 'motivo', 'cita', 'fecha_aproximada'],\n        properties: {\n          recontactar: { type: 'boolean' },\n          fecha: { type: 'string' },\n          motivo: { type: 'string' },\n          cita: { type: 'string' },\n          fecha_aproximada: { type: 'boolean' },\n        },\n      },\n    },\n  },\n};\n\nreturn [{ json: { body, hoy, mensaje_id: candidato.id, cita: String(candidato.content).trim().slice(0, 300) } }];\n"
+      }
+    },
+    {
+      "id": "cfc8fbdb-70a4-4cfc-9b4e-2627d4fdc945",
+      "name": "Recontacto - ¿ya procesado?",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        880,
+        400
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "YT3mNrhEyWrQj9o3",
+          "name": "Postgres account"
+        }
+      },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- Sigue solo si ese mensaje todavía no generó un recontacto (evita pagar el LLM dos veces)\nSELECT $1::bigint AS mensaje_id\nWHERE NOT EXISTS (SELECT 1 FROM tareas_recontacto WHERE mensaje_id = $1::bigint);",
+        "options": {
+          "queryReplacement": "={{ [$json.mensaje_id] }}"
+        }
+      }
+    },
+    {
+      "id": "ec1b4448-aec6-43e3-98fc-d4570db5243d",
+      "name": "Recontacto - Claude",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        400
+      ],
+      "credentials": {
+        "anthropicApi": {
+          "id": "gKfeKmtXQ63l6omO",
+          "name": "Anthropic - CRM Team Ali"
+        }
+      },
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "anthropicApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2026-10-21"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('Recontacto - ¿menciona una fecha?').first().json.body) }}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "4cd6cf9d-0102-4016-917e-3e5d34dc16d3",
+      "name": "Recontacto - validar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        400
+      ],
+      "parameters": {
+        "jsCode": "// ===================================================\n// VALIDAR LA FECHA QUE DEVOLVIÓ EL MODELO\n// ===================================================\nconst cfg = $('Recontacto - preparar').first().json;\nconst cand = $('Recontacto - ¿menciona una fecha?').first().json;\nconst resp = $input.first().json;\n\nlet r;\ntry {\n  if (resp.stop_reason === 'refusal') throw new Error('el modelo rechazó la solicitud');\n  const texto = (resp.content || []).filter(b => b.type === 'text').map(b => b.text).join('');\n  r = JSON.parse(texto);\n} catch (e) {\n  console.log('⚠️ Recontacto: respuesta inválida', cfg.whatsapp_id, String(resp.error?.message || e.message).slice(0, 200));\n  return [];\n}\n\nif (!r || r.recontactar !== true) {\n  console.log('⏭️ Recontacto: sin pedido de recontacto', cfg.whatsapp_id);\n  return [];\n}\n\n// La fecha tiene que existir, ser posterior a hoy y no pasar de 18 meses\nconst fecha = String(r.fecha || '');\nconst DIA_MS = 86400000;\nconst MAX_DIAS = 540;\nconst existe = /^\\d{4}-\\d{2}-\\d{2}$/.test(fecha)\n  && !Number.isNaN(Date.parse(fecha + 'T12:00:00Z'))\n  && new Date(fecha + 'T12:00:00Z').toISOString().slice(0, 10) === fecha;\nconst limite = new Date(Date.parse(cand.hoy + 'T12:00:00Z') + MAX_DIAS * DIA_MS).toISOString().slice(0, 10);\nif (!existe || fecha <= cand.hoy || fecha > limite) {\n  console.log('⏭️ Recontacto: fecha descartada', cfg.whatsapp_id, fecha);\n  return [];\n}\n\nconst motivo = String(r.motivo || '').trim().slice(0, 200) || 'Pidió que lo contacten más adelante';\nconst cita = String(r.cita || '').trim().slice(0, 300) || cand.cita;\nconsole.log('📌 Recontacto', cfg.whatsapp_id, fecha, motivo);\n\nreturn [{ json: { params: [cfg.whatsapp_id, fecha, motivo, cita, r.fecha_aproximada === true, cand.mensaje_id, cfg.conversation_id, cfg.MODELO] } }];\n"
+      }
+    },
+    {
+      "id": "bfafecf4-1e35-4fab-a341-c35a676524de",
+      "name": "Recontacto - guardar",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1540,
+        400
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "YT3mNrhEyWrQj9o3",
+          "name": "Postgres account"
+        }
+      },
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- Una detección nueva del mismo lead desactiva las anteriores\nWITH l AS (SELECT id FROM leads WHERE whatsapp_id = $1 LIMIT 1),\nins AS (\n  INSERT INTO tareas_recontacto (lead_id, fecha, motivo, cita, fecha_aproximada, mensaje_id, conversation_id, modelo)\n  SELECT l.id, $2::date, $3, $4, $5::boolean, $6::bigint, $7, $8 FROM l\n  ON CONFLICT (mensaje_id) DO NOTHING\n  RETURNING id, lead_id\n),\noff AS (\n  UPDATE tareas_recontacto t SET activa = false\n    FROM ins WHERE t.lead_id = ins.lead_id AND t.id <> ins.id AND t.activa\n  RETURNING t.id\n)\nSELECT ins.id, ins.lead_id, (SELECT count(*) FROM off) AS desactivadas FROM ins;",
+        "options": {
+          "queryReplacement": "={{ $json.params }}"
+        }
+      }
     }
   ],
   "connections": {
@@ -217,6 +365,11 @@
         [
           {
             "node": "Preparar",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Recontacto - preparar",
             "type": "main",
             "index": 0
           }
@@ -305,6 +458,72 @@
         [
           {
             "node": "Preparar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Recontacto - preparar": {
+      "main": [
+        [
+          {
+            "node": "Recontacto - mensajes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Recontacto - mensajes": {
+      "main": [
+        [
+          {
+            "node": "Recontacto - ¿menciona una fecha?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Recontacto - ¿menciona una fecha?": {
+      "main": [
+        [
+          {
+            "node": "Recontacto - ¿ya procesado?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Recontacto - ¿ya procesado?": {
+      "main": [
+        [
+          {
+            "node": "Recontacto - Claude",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Recontacto - Claude": {
+      "main": [
+        [
+          {
+            "node": "Recontacto - validar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Recontacto - validar": {
+      "main": [
+        [
+          {
+            "node": "Recontacto - guardar",
             "type": "main",
             "index": 0
           }

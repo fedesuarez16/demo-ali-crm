@@ -6,6 +6,7 @@ import {
   tipoTareaDeColumna,
   type EventoTarea,
   type LeadTarea,
+  type RecontactoTarea,
   type SeguimientoTarea,
 } from './tareas';
 
@@ -220,5 +221,66 @@ describe('aplicarAccion', () => {
 
   it('rechaza plazos inválidos', () => {
     expect(() => aplicarAccion(base, { accion: 'plazo', dias: 0 }, AHORA)).toThrow();
+  });
+});
+
+const recontacto = (p: Partial<RecontactoTarea> = {}): RecontactoTarea => ({
+  id: 5,
+  lead_id: 1,
+  fecha: '2027-01-15',
+  motivo: 'Vuelve de vacaciones',
+  cita: 'vuelvo el 14 de enero',
+  fecha_aproximada: false,
+  lead_nombre: 'Lead 1',
+  lead_telefono: '5492215735321',
+  ...p,
+});
+
+describe('recontactos de Miranda', () => {
+  it('crea una tarea de recontacto con la fecha que dijo el cliente, a las 9 de Buenos Aires', () => {
+    const [t] = construirTareas([], [], AHORA, [], [recontacto()]);
+    expect(t).toMatchObject({
+      key: 'mi-5',
+      leadId: '1',
+      tipo: 'recontacto',
+      origen: 'miranda',
+      vence: '2027-01-15T12:00:00.000Z',
+      conHora: false,
+      estado: 'pendiente',
+      motivo: 'Vuelve de vacaciones',
+      cita: 'vuelvo el 14 de enero',
+      fechaAproximada: false,
+    });
+  });
+
+  it('mientras está pendiente reemplaza a la tarea de la columna del mismo lead', () => {
+    const tareas = construirTareas([lead({ id: '1', estado: 'tibio' }), lead({ id: '2', estado: 'tibio' })], [], AHORA, [], [recontacto()]);
+    expect(tareas.map((t) => t.key).sort()).toEqual(['lead-2', 'mi-5']);
+  });
+
+  it('realizada, la tarea de la columna vuelve a aparecer', () => {
+    const tareas = construirTareas(
+      [lead({ id: '1', estado: 'tibio' })],
+      [],
+      AHORA,
+      [seg({ tarea_key: 'mi-5', estado: 'realizada', realizada_at: '2026-12-12T17:00:00.000Z' })],
+      [recontacto()],
+    );
+    expect(tareas.map((t) => t.key).sort()).toEqual(['lead-1', 'mi-5']);
+  });
+
+  it('respeta la fecha cambiada a mano', () => {
+    const [t] = construirTareas([], [], AHORA, [seg({ tarea_key: 'mi-5', vence_at: '2027-02-01T15:00:00.000Z', vence_con_hora: true })], [recontacto()]);
+    expect(t.vence).toBe('2027-02-01T15:00:00.000Z');
+    expect(t.conHora).toBe(true);
+  });
+
+  it('al cambiarle la fecha conserva la hora fijada', () => {
+    const [t] = construirTareas([], [], AHORA, [], [recontacto()]);
+    expect(aplicarAccion(t, { accion: 'vence', vence: '2027-02-01T15:00:00.000Z' }, AHORA)).toMatchObject({
+      tarea_key: 'mi-5',
+      vence_at: '2027-02-01T15:00:00.000Z',
+      vence_con_hora: true,
+    });
   });
 });
