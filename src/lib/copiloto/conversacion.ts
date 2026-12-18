@@ -25,6 +25,7 @@ export interface MensajeChatwoot {
   message_type: number | string;
   content?: string | null;
   private?: boolean;
+  attachments?: Array<{ file_type?: string; data_url?: string }> | null;
 }
 
 export interface MensajeModelo {
