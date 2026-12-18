@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type { RuedaNormalizado } from '@/app/types';
 import { DEFAULT_RUEDA_CONFIG } from './ruedaScoring';
-import { cercanosParaBusqueda, cercanosParaPropiedad } from './ruedaCercanos';
+import { cercanosParaBusqueda, cercanosParaPropiedad, compradoresParaPropiedad } from './ruedaCercanos';
 
 const norm = (over: Partial<RuedaNormalizado> = {}): RuedaNormalizado => ({
   v: 1, fuente: 'llm', confianza: 0.9, moneda: 'USD', precio_min: null, precio_max: null, tipos: [],
@@ -72,5 +72,33 @@ describe('cercanosParaPropiedad', () => {
     expect(r).toHaveLength(1);
     expect(r[0].id).toBe(7);
     expect(r[0].score).toBeLessThan(cfg.umbral);
+  });
+});
+
+describe('compradoresParaPropiedad (propiedad suelta, sin matches guardados)', () => {
+  const casa = norm({ tipos: ['departamento'], zonas: ['City Bell'], precio_min: 150000, precio_max: 150000, dorm_min: 2 });
+  const b = (over: Partial<RuedaNormalizado>) =>
+    norm({ tipos: ['departamento'], zonas: ['City Bell'], precio_max: 200000, dorm_min: 2, ...over });
+
+  it('separa matches (>= umbral) de casi matches (piso..umbral) y descarta eliminados', () => {
+    const cand = [
+      { id: 1, normalizado: b({}) }, // match pleno
+      { id: 2, normalizado: b({ zonas: ['Tolosa'], precio_max: 140000 }) }, // casi
+      { id: 3, normalizado: b({ tipos: ['casa'] }) }, // tipo distinto: eliminado
+    ];
+    const r = compradoresParaPropiedad(casa, cand, cfg);
+    expect(r.matches.map((x) => x.id)).toEqual([1]);
+    expect(r.matches[0].score).toBeGreaterThanOrEqual(cfg.umbral);
+    expect(r.casi.every((x) => x.score < cfg.umbral && x.score >= 30)).toBe(true);
+    expect([...r.matches, ...r.casi].map((x) => x.id)).not.toContain(3);
+  });
+
+  it('ordena los matches de mayor a menor score', () => {
+    const cand = [
+      { id: 1, normalizado: b({ dorm_min: 3 }) },
+      { id: 2, normalizado: b({}) },
+    ];
+    const r = compradoresParaPropiedad(casa, cand, { ...cfg, umbral: 0 });
+    expect(r.matches.map((x) => x.score)).toEqual([...r.matches.map((x) => x.score)].sort((x, y) => y - x));
   });
 });

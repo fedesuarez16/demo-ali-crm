@@ -42,3 +42,25 @@ export function cercanosParaPropiedad(
   const sinUmbral = { ...cfg, umbral: 0 };
   return elegir(busquedas, (b) => scorePair(b, propiedad, sinUmbral), cfg, opts);
 }
+
+export interface Compradores { matches: Cercano[]; casi: Cercano[] }
+
+/**
+ * Búsquedas compatibles con una propiedad que NO está en la cartera (sin matches guardados):
+ * `matches` las que pasan el umbral (como haría el recálculo) y `casi` las de piso..umbral.
+ */
+export function compradoresParaPropiedad(
+  propiedad: RuedaNormalizado,
+  busquedas: Candidato[],
+  cfg: RuedaConfig,
+  { n = CERCANOS_N_DEFAULT, piso = CERCANOS_PISO_DEFAULT }: { n?: number; piso?: number } = {},
+): Compradores {
+  const sinUmbral = { ...cfg, umbral: 0 };
+  const matches: Cercano[] = [];
+  for (const b of busquedas) {
+    const r = scorePair(b.normalizado, propiedad, sinUmbral);
+    if (r.persistible && r.score >= cfg.umbral) matches.push({ id: b.id, score: r.score, motivos: r.motivos });
+  }
+  matches.sort((a, b) => b.score - a.score || a.id - b.id);
+  return { matches, casi: cercanosParaPropiedad(propiedad, busquedas, cfg, { n, piso }) };
+}

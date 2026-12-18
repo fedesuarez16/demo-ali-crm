@@ -13,6 +13,7 @@ import {
   listarTipos,
 } from '@/lib/calendario/servicio';
 import { resumenConversacion, resumenGeneral } from './resumenes';
+import { HERRAMIENTAS_RUEDA } from './rueda';
 
 export interface Herramienta {
   nombre: string;
@@ -186,4 +187,5 @@ export const HERRAMIENTAS: Herramienta[] = [
       return { ok: true, cancelado: id };
     },
   },
+  ...HERRAMIENTAS_RUEDA,
 ];

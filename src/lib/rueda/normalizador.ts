@@ -123,6 +123,24 @@ export interface ResultadoFila {
   error?: string;
 }
 
+/**
+ * Normaliza UNA fila que no está en ninguna tabla (p. ej. una publicación de un portal que el copiloto
+ * quiere cruzar con la rueda). No lee ni escribe rueda_normalizados: LLM si hay key, si no (o si falla) el parser.
+ */
+export async function normalizarFilaSuelta(fila: FilaCruda, rol: RolNormalizacion, cfg: RuedaConfig): Promise<RuedaNormalizado> {
+  const apiKey = process.env.ANTHROPIC_API_KEY;
+  if (apiKey) {
+    try {
+      return await normalizarConLLM(new Anthropic({ apiKey }), fila, rol, cfg);
+    } catch (err: any) {
+      console.warn('rueda normalizador: fallo LLM (fila suelta):', err?.message);
+    }
+  }
+  const parser = parserFallback(fila, rol);
+  if (parser.moneda === null && (parser.precio_max !== null || parser.precio_min !== null)) parser.moneda = cfg.moneda_default;
+  return parser;
+}
+
 export interface OpcionesNormalizar {
   force?: boolean;
   /** Tope de llamadas LLM para este request (default 25). El excedente usa el parser (fuente 'parser'). */
