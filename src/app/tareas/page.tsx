@@ -18,6 +18,7 @@ import {
   RotateCcw,
   Search,
   SearchCheck,
+  Send,
   Settings2,
   UserRound,
   type LucideIcon,
@@ -38,10 +39,12 @@ import {
   aplicarAccion,
   construirTareas,
   diaLocal,
+  linkWhatsApp,
   plazoValido,
   type AccionTarea,
   type EventoTarea,
   type LeadTarea,
+  type MensajeTarea,
   type RecontactoTarea,
   type SeguimientoTarea,
   type Solapa,
@@ -62,6 +65,7 @@ const ICONO_TIPO: Record<TipoTarea, LucideIcon> = {
   contactar: UserRound,
   busqueda: SearchCheck,
   recontacto: Bot,
+  mensaje: Send,
 };
 
 const POR_PAGINA = 50;
@@ -121,6 +125,11 @@ function TareaFila({
         <p className="truncate text-xs text-muted-foreground">
           {t.origen === 'calendario' ? (
             <span className="inline-flex items-center gap-1"><CalendarClock className="h-3 w-3" />{t.titulo}</span>
+          ) : t.origen === 'copiloto' ? (
+            <span className="inline-flex items-center gap-1" title={t.mensaje}>
+              <Send className="h-3 w-3" />
+              Mensaje: {t.mensaje}
+            </span>
           ) : t.origen === 'miranda' ? (
             <span className="inline-flex items-center gap-1" title={t.cita ? `“${t.cita}”` : undefined}>
               <Bot className="h-3 w-3" />
@@ -171,6 +180,14 @@ function TareaFila({
         {deColumna && !realizada && (
           <Button size="icon" variant="ghost" className="h-8 w-8" disabled={guardando} onClick={() => onEditar(t)} title="Cambiar plazo o vencimiento">
             <Settings2 className="h-4 w-4" />
+          </Button>
+        )}
+        {t.origen === 'copiloto' && !realizada && telefono && t.mensaje && (
+          <Button asChild size="sm">
+            <a href={linkWhatsApp(telefono, t.mensaje) ?? undefined} target="_blank" rel="noopener noreferrer" title="Abrir WhatsApp con el mensaje escrito">
+              <Send className="h-4 w-4" />
+              <span className="hidden md:inline">Enviar</span>
+            </a>
           </Button>
         )}
         {telefono && (
@@ -259,6 +276,7 @@ export default function TareasPage() {
   const [eventos, setEventos] = useState<EventoTarea[]>([]);
   const [seguimientos, setSeguimientos] = useState<SeguimientoTarea[]>([]);
   const [recontactos, setRecontactos] = useState<RecontactoTarea[]>([]);
+  const [mensajes, setMensajes] = useState<MensajeTarea[]>([]);
   const [cargando, setCargando] = useState(true);
   const [avisoCalendario, setAvisoCalendario] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -273,7 +291,7 @@ export default function TareasPage() {
   const cargar = useCallback(async () => {
     setCargando(true);
     setError(null);
-    const [leadsCrm, evs, segs, recs] = await Promise.all([
+    const [leadsCrm, evs, segs, recs, msgs] = await Promise.all([
       getAllLeads(),
       fetch('/api/tareas/eventos')
         .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
@@ -299,6 +317,13 @@ export default function TareasPage() {
           setError('No se pudieron leer las tareas de Miranda.');
           return [] as RecontactoTarea[];
         }),
+      fetch('/api/tareas/mensajes')
+        .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
+        .then((d: { mensajes: MensajeTarea[] }) => d.mensajes)
+        .catch(() => {
+          setError('No se pudieron leer los mensajes a enviar.');
+          return [] as MensajeTarea[];
+        }),
     ]);
     setAhora(new Date());
     setLeads(
@@ -314,6 +339,7 @@ export default function TareasPage() {
     setEventos(evs);
     setSeguimientos(segs);
     setRecontactos(recs);
+    setMensajes(msgs);
     setCargando(false);
   }, []);
 
@@ -321,7 +347,10 @@ export default function TareasPage() {
     cargar();
   }, [cargar]);
 
-  const tareas = useMemo(() => construirTareas(leads, eventos, ahora, seguimientos, recontactos), [leads, eventos, ahora, seguimientos, recontactos]);
+  const tareas = useMemo(
+    () => construirTareas(leads, eventos, ahora, seguimientos, recontactos, mensajes),
+    [leads, eventos, ahora, seguimientos, recontactos, mensajes],
+  );
 
   const accionar: Accionar = useCallback(async (t, a) => {
     const now = new Date();

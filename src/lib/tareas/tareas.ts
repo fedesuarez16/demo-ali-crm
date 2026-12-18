@@ -3,13 +3,15 @@
 //   2. un evento del calendario vinculado a un lead (tiene hora exacta y gana sobre la columna), o
 //   3. un recontacto que el bot detectó en el chat ("vuelvo de vacaciones el 15"): tabla
 //      tareas_recontacto, "tareas Miranda". Mientras está pendiente reemplaza a la de la columna.
+//   4. un mensaje que alguien del equipo le pidió al copiloto de WhatsApp para un cliente
+//      (tabla tareas_mensaje). No se envía solo: la tarea trae el link wa.me con el texto precargado.
 // El vencimiento de (1) se estima desde la última interacción + un plazo (7 días por defecto).
 // Lo que hace la persona sobre la tarea (realizarla, posponerla, cambiarle el plazo o la fecha)
 // se guarda en `tareas_seguimiento` y se superpone a lo derivado.
 
 import { canonicalEstado } from '@/app/services/columnService';
 
-export type TipoTarea = 'llamada' | 'visita' | 'reunion' | 'contactar' | 'busqueda' | 'recontacto';
+export type TipoTarea = 'llamada' | 'visita' | 'reunion' | 'contactar' | 'busqueda' | 'recontacto' | 'mensaje';
 
 export const TIPOS_TAREA: { tipo: TipoTarea; label: string }[] = [
   { tipo: 'llamada', label: 'Llamadas' },
@@ -18,6 +20,7 @@ export const TIPOS_TAREA: { tipo: TipoTarea; label: string }[] = [
   { tipo: 'contactar', label: 'Clientes a contactar' },
   { tipo: 'busqueda', label: 'Búsquedas a revisar' },
   { tipo: 'recontacto', label: 'Miranda' },
+  { tipo: 'mensaje', label: 'Mensajes a enviar' },
 ];
 
 /** Plazo por defecto entre la última interacción (o el último "posponer") y el vencimiento */
@@ -72,11 +75,27 @@ export interface RecontactoTarea {
   lead_telefono: string | null;
 }
 
+/** Fila de `tareas_mensaje` con el lead: un mensaje pedido al copiloto para mandarle al cliente */
+export interface MensajeTarea {
+  id: number;
+  lead_id: number;
+  mensaje: string;
+  vence_at: string; // ISO UTC: cuándo hay que mandarlo
+  lead_nombre: string | null;
+  lead_telefono: string | null;
+}
+
+/** Link de WhatsApp con el texto precargado (se manda desde el WhatsApp de quien lo abre), o null sin teléfono */
+export function linkWhatsApp(telefono: string | null | undefined, texto: string): string | null {
+  const digitos = (telefono ?? '').replace(/\D/g, '');
+  return digitos ? `https://wa.me/${digitos}?text=${encodeURIComponent(texto)}` : null;
+}
+
 export type EstadoTarea = 'pendiente' | 'realizada';
 
 /** Fila de `tareas_seguimiento`: lo que la persona decidió sobre una tarea */
 export interface SeguimientoTarea {
-  tarea_key: string; // lead-<id>, ev-<id> o mi-<id>
+  tarea_key: string; // lead-<id>, ev-<id>, mi-<id> o msg-<id>
   columna: string | null; // columna del lead al guardarlo; si el lead se mueve, es otra tarea
   estado: EstadoTarea;
   plazo_dias: number;
@@ -95,10 +114,11 @@ export interface Tarea {
   titulo: string;
   vence: string; // ISO UTC
   conHora: boolean; // true = hora exacta (calendario o fijada a mano); false = solo cuenta el día
-  origen: 'columna' | 'calendario' | 'miranda';
+  origen: 'columna' | 'calendario' | 'miranda' | 'copiloto';
   motivo?: string; // recontacto: qué dijo el cliente, para el asesor
   cita?: string | null; // recontacto: frase textual del cliente
   fechaAproximada?: boolean; // recontacto: la fecha la estimó el bot ("más adelante", "en octubre")
+  mensaje?: string; // mensaje del copiloto: el texto a mandarle al cliente
   estado: EstadoTarea;
   plazoDias: number;
   realizadaAt: string | null;
@@ -118,6 +138,7 @@ export function construirTareas(
   ahora: Date,
   seguimientos: SeguimientoTarea[] = [],
   recontactos: RecontactoTarea[] = [],
+  mensajes: MensajeTarea[] = [],
 ): Tarea[] {
   const porKey = new Map(seguimientos.map((s) => [s.tarea_key, s]));
 
@@ -169,6 +190,29 @@ export function construirTareas(
   });
   const conEvento = new Set(tareas.map((t) => t.leadId));
 
+  // Los mensajes no reemplazan a nada: son un pendiente más del lead
+  const delCopiloto: Tarea[] = mensajes.map((m) => {
+    const key = `msg-${m.id}`;
+    const s = porKey.get(key);
+    const venceGuardado = parsearUtc(s?.vence_at);
+    return {
+      key,
+      leadId: String(m.lead_id),
+      nombre: m.lead_nombre || 'Sin nombre',
+      telefono: m.lead_telefono || '',
+      tipo: 'mensaje',
+      columna: null,
+      titulo: m.mensaje,
+      vence: (venceGuardado ?? parsearUtc(m.vence_at) ?? ahora).toISOString(),
+      conHora: true,
+      origen: 'copiloto',
+      estado: s?.estado ?? 'pendiente',
+      plazoDias: s?.plazo_dias ?? PLAZO_DEFAULT_DIAS,
+      realizadaAt: s?.realizada_at ?? null,
+      mensaje: m.mensaje,
+    };
+  });
+
   for (const l of leads) {
     const tipo = tipoTareaDeColumna(l.estado);
     if (!tipo || conEvento.has(String(l.id)) || conRecontacto.has(String(l.id))) continue;
@@ -195,7 +239,7 @@ export function construirTareas(
       realizadaAt: s?.realizada_at ?? null,
     });
   }
-  return [...tareas, ...miranda].sort((a, b) => a.vence.localeCompare(b.vence));
+  return [...tareas, ...miranda, ...delCopiloto].sort((a, b) => a.vence.localeCompare(b.vence));
 }
 
 const formatoDia = new Intl.DateTimeFormat('en-CA', { timeZone: ZONA, year: 'numeric', month: '2-digit', day: '2-digit' });

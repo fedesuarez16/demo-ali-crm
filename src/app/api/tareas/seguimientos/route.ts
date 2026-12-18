@@ -31,7 +31,7 @@ export async function POST(request: NextRequest) {
   const valido =
     b &&
     typeof b.tarea_key === 'string' &&
-    /^(lead|ev|mi)-\d+$/.test(b.tarea_key) &&
+    /^(lead|ev|mi|msg)-\d+$/.test(b.tarea_key) &&
     (b.columna === null || typeof b.columna === 'string') &&
     (b.estado === 'pendiente' || b.estado === 'realizada') &&
     plazoValido(b.plazo_dias) &&

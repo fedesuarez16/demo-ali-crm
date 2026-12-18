@@ -4,8 +4,10 @@ import {
   aplicarAccion,
   construirTareas,
   tipoTareaDeColumna,
+  linkWhatsApp,
   type EventoTarea,
   type LeadTarea,
+  type MensajeTarea,
   type RecontactoTarea,
   type SeguimientoTarea,
 } from './tareas';
@@ -282,5 +284,53 @@ describe('recontactos de Miranda', () => {
       vence_at: '2027-02-01T15:00:00.000Z',
       vence_con_hora: true,
     });
+  });
+});
+
+const mensaje = (p: Partial<MensajeTarea> = {}): MensajeTarea => ({
+  id: 3,
+  lead_id: 1,
+  mensaje: 'Hola, ¿seguís buscando en City Bell?',
+  vence_at: '2026-12-12T18:00:00Z',
+  lead_nombre: 'Lead 1',
+  lead_telefono: '+54 9 221 573-5321',
+  ...p,
+});
+
+describe('mensajes pedidos al copiloto', () => {
+  it('crea una tarea "mensaje" con el texto, que vence a la hora pedida', () => {
+    const [t] = construirTareas([], [], AHORA, [], [], [mensaje()]);
+    expect(t).toMatchObject({
+      key: 'msg-3',
+      leadId: '1',
+      tipo: 'mensaje',
+      origen: 'copiloto',
+      titulo: 'Hola, ¿seguís buscando en City Bell?',
+      mensaje: 'Hola, ¿seguís buscando en City Bell?',
+      vence: '2026-12-12T18:00:00.000Z',
+      conHora: true,
+      estado: 'pendiente',
+    });
+  });
+
+  it('no reemplaza a la tarea de la columna del mismo lead', () => {
+    const tareas = construirTareas([lead({ id: '1', estado: 'tibio' })], [], AHORA, [], [], [mensaje()]);
+    expect(tareas.map((t) => t.key).sort()).toEqual(['lead-1', 'msg-3']);
+  });
+
+  it('toma el estado y la fecha guardados', () => {
+    const [t] = construirTareas([], [], AHORA, [seg({ tarea_key: 'msg-3', estado: 'realizada', realizada_at: '2026-12-12T19:00:00.000Z', vence_at: '2026-12-13T12:00:00.000Z' })], [], [mensaje()]);
+    expect(t).toMatchObject({ estado: 'realizada', vence: '2026-12-13T12:00:00.000Z' });
+  });
+});
+
+describe('linkWhatsApp', () => {
+  it('arma wa.me con los dígitos del teléfono y el texto precargado', () => {
+    expect(linkWhatsApp('+54 9 221 573-5321', 'Hola ¿cómo va?')).toBe('https://wa.me/5492215735321?text=Hola%20%C2%BFc%C3%B3mo%20va%3F');
+  });
+
+  it('sin teléfono no hay link', () => {
+    expect(linkWhatsApp('', 'Hola')).toBeNull();
+    expect(linkWhatsApp(null, 'Hola')).toBeNull();
   });
 });
