@@ -13,10 +13,12 @@ import {
 } from '@/components/ui/dialog';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { cn } from '@/lib/utils';
-import { Check, Copy, FileDown, FileText, Image as ImageIcon, Loader2, Paperclip, Pencil, Trash2, X } from 'lucide-react';
+import { Check, Copy, FileDown, FileText, Image as ImageIcon, Loader2, Mic, Paperclip, Pencil, Square, Trash2, X } from 'lucide-react';
 import ModelosTemplatesDialog from '../components/ModelosTemplatesDialog';
 import MensajeMarkdown from '../components/asistente/MensajeMarkdown';
 import { descargarComoWord, prepararArchivo, subirAdjuntos } from '../components/asistente/archivos';
+import { useDictado } from '../components/asistente/useDictado';
+import { unirDictado } from '@/lib/asistente/voz';
 import { ACCEPT_ADJUNTOS, MAX_ADJUNTOS, clasificarAdjunto, type Adjunto } from '@/lib/asistente/adjuntos';
 
 type ChatMessage = {
@@ -70,6 +72,15 @@ function AsistentePageContent() {
   const [copiadoId, setCopiadoId] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const dictado = useDictado(
+    (texto) => {
+      setInput((prev) => unirDictado(prev, texto));
+      setTimeout(() => textareaRef.current?.focus(), 0);
+    },
+    (msg) => setError(msg)
+  );
+  const dictando = dictado.estado !== 'inactivo';
 
   const agregarArchivos = async (lista: FileList | File[]) => {
     const nuevos = Array.from(lista);
@@ -211,7 +222,7 @@ function AsistentePageContent() {
   const sendMessage = async () => {
     const text = input.trim();
     const archivos = pendientes;
-    if ((!text && archivos.length === 0) || sending || preparando) return;
+    if ((!text && archivos.length === 0) || sending || preparando || dictando) return;
 
     setSending(true);
     setError(null);
@@ -554,6 +565,33 @@ function AsistentePageContent() {
                 )}
               </div>
             )}
+            {dictando && (
+              <div className="mx-auto mb-2 flex max-w-3xl items-center gap-3 rounded-xl border border-border bg-muted/40 px-3 py-2 text-sm">
+                {dictado.estado === 'grabando' ? (
+                  <>
+                    <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-red-500" />
+                    <span className="font-medium text-foreground">
+                      Escuchando… {Math.floor(dictado.segundos / 60)}:{String(dictado.segundos % 60).padStart(2, '0')}
+                    </span>
+                    <span className="hidden text-xs text-muted-foreground sm:inline">
+                      Hablá tranquilo; el texto aparece en la caja para que lo revises.
+                    </span>
+                    <div className="ml-auto flex gap-1.5">
+                      <Button type="button" size="sm" variant="ghost" onClick={dictado.cancelar}>
+                        Cancelar
+                      </Button>
+                      <Button type="button" size="sm" onClick={dictado.detener}>
+                        <Square size={12} className="mr-1.5 fill-current" /> Listo
+                      </Button>
+                    </div>
+                  </>
+                ) : (
+                  <span className="inline-flex items-center gap-2 text-muted-foreground">
+                    <Loader2 size={14} className="animate-spin" /> Transcribiendo…
+                  </span>
+                )}
+              </div>
+            )}
             <form
               onSubmit={handleSubmit}
               className="mx-auto flex max-w-3xl gap-2 rounded-2xl border border-border bg-background p-2 shadow-sm focus-within:ring-2 focus-within:ring-ring/20"
@@ -569,7 +607,21 @@ function AsistentePageContent() {
               >
                 <Paperclip size={18} />
               </Button>
+              {dictado.soportado && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className={cn('shrink-0 self-end', dictado.estado === 'grabando' && 'text-red-500')}
+                  title={dictado.estado === 'grabando' ? 'Terminar dictado' : 'Dictar por voz'}
+                  disabled={sending || dictado.estado === 'transcribiendo'}
+                  onClick={() => (dictado.estado === 'grabando' ? dictado.detener() : void dictado.iniciar())}
+                >
+                  <Mic size={18} />
+                </Button>
+              )}
               <textarea
+                ref={textareaRef}
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={(e) => {
@@ -593,7 +645,7 @@ function AsistentePageContent() {
               <ModelosTemplatesDialog assistantId={assistantId} disabled={sending} />
               <Button
                 type="submit"
-                disabled={sending || preparando || (!input.trim() && pendientes.length === 0)}
+                disabled={sending || preparando || dictando || (!input.trim() && pendientes.length === 0)}
                 className="shrink-0 self-end"
               >
                 Enviar
