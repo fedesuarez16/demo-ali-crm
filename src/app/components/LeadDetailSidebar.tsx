@@ -12,6 +12,7 @@ import { X, Phone, Mail, Calendar, MapPin, DollarSign, Home, User, Clock, FileTe
 import { cn } from '@/lib/utils';
 import { programarSeguimiento, getSeguimientosPendientes, actualizarFechaProgramada, ColaSeguimiento, existeSeguimientoParaLead, eliminarTodosSeguimientosPendientes } from '../services/mensajeService';
 import { useChatStatus } from '../../hooks/useChatStatus';
+import { canonicalEstado } from '../services/columnService';
 import { updateLead, getLeadById, deleteLead, reanalizarLead, setCalificacionAuto } from '../services/leadService';
 
 interface LeadDetailSidebarProps {
@@ -21,6 +22,7 @@ interface LeadDetailSidebarProps {
   isOpen: boolean;
   onEditLead?: (lead: Lead) => void;
   columnColors?: Record<string, string>;
+  columnLabels?: Record<string, string>;
   onLeadRefreshed?: (lead: Lead) => void;
   onLeadDeleted?: (leadId: string) => void;
 }
@@ -32,9 +34,13 @@ const LeadDetailSidebar: React.FC<LeadDetailSidebarProps> = ({
   isOpen,
   onEditLead,
   columnColors = {},
+  columnLabels = {},
   onLeadRefreshed,
   onLeadDeleted
 }) => {
+  // Etiqueta visible de la columna (mismo criterio que la card del kanban)
+  const getEstadoLabel = (estado?: string | null) =>
+    (estado && columnLabels[canonicalEstado(estado)]) || estado || '';
   const [notas, setNotas] = useState(lead?.notas || '');
   const [isSavingNotas, setIsSavingNotas] = useState(false);
   const [seguimientosCount, setSeguimientosCount] = useState(lead?.seguimientos_count || 0);
@@ -544,8 +550,8 @@ const LeadDetailSidebar: React.FC<LeadDetailSidebarProps> = ({
       }
       const r = data.resultado;
       if (!activar) setCalificacionMsg(null);
-      else if (r?.aplicado) setCalificacionMsg(`Movido de "${r.estado_anterior}" a "${r.estado_sugerido}": ${r.motivo}`);
-      else if (r) setCalificacionMsg(`Sigue en "${r.estado_anterior}" (${r.razon_no_aplicado}). ${r.motivo}`);
+      else if (r?.aplicado) setCalificacionMsg(`Movido de "${getEstadoLabel(r.estado_anterior)}" a "${getEstadoLabel(r.estado_sugerido)}": ${r.motivo}`);
+      else if (r) setCalificacionMsg(`Sigue en "${getEstadoLabel(r.estado_anterior)}" (${r.razon_no_aplicado}). ${r.motivo}`);
       else if (data.status === 'sin_conversacion') setCalificacionMsg('Activada. No encontré la conversación en Chatwoot: se calificará cuando el lead mande 4 mensajes.');
       else setCalificacionMsg('Activada. Se calificará cuando el lead mande 4 mensajes.');
     } catch (e) {
@@ -591,7 +597,7 @@ const LeadDetailSidebar: React.FC<LeadDetailSidebarProps> = ({
                   style={getStatusVariant(lead.estado) === 'custom' ? getStatusBadgeStyle(lead.estado) : {}}
                   className={getStatusVariant(lead.estado) === 'custom' ? 'border' : ''}
                 >
-                  {lead.estado}
+                  {getEstadoLabel(lead.estado)}
                 </Badge>
                 {/* Chat Status Indicator */}
                 {chatLoading ? (
