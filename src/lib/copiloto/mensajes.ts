@@ -13,27 +13,37 @@ interface DepsMensaje {
 }
 
 const MAX_MENSAJE = 4000;
+/** Margen para "mandalo ahora": la hora que calcula el modelo puede venir un poco atrasada */
+const TOLERANCIA_PASADO_MS = 5 * 60_000;
 
 export function crearHerramientaMensaje({ supabase, ahora = () => new Date() }: DepsMensaje): Herramienta {
   return {
     nombre: 'agendar_mensaje',
     descripcion:
       'Deja agendado un mensaje de WhatsApp para un cliente como tarea en /tareas y devuelve el link wa.me con el texto precargado. ' +
-      'NO lo envía. Requiere lead_id de buscar_lead. `fecha` (ISO 8601) solo si piden mandarlo más adelante; si no, queda para ahora.',
+      'NO lo envía. Requiere lead_id de buscar_lead y `fecha` (ISO 8601): para cuándo hay que mandarlo. ' +
+      'Si no te dijeron cuándo, preguntá antes de llamarla; no inventes la fecha.',
     input_schema: {
       type: 'object',
       properties: {
         lead_id: { type: 'integer' },
         mensaje: { type: 'string', description: 'El texto exacto a mandarle al cliente.' },
-        fecha: { type: 'string', description: 'Opcional. ISO 8601 con zona: cuándo hay que mandarlo.' },
+        fecha: { type: 'string', description: 'ISO 8601 con zona: cuándo hay que mandarlo. Si no lo dijeron, preguntá.' },
       },
-      required: ['lead_id', 'mensaje'],
+      required: ['lead_id', 'mensaje', 'fecha'],
     },
     ejecutar: async (i) => {
       const mensaje = typeof i.mensaje === 'string' ? i.mensaje.trim().slice(0, MAX_MENSAJE) : '';
       if (!mensaje) throw new Error('Falta el mensaje');
-      const vence = i.fecha == null || i.fecha === '' ? ahora() : new Date(String(i.fecha));
+      // Sin fecha quedaba vencida al minuto de crearla: que el copiloto pregunte
+      if (i.fecha == null || String(i.fecha).trim() === '') {
+        throw new Error('Falta la fecha: preguntale para cuándo hay que mandar el mensaje');
+      }
+      const vence = new Date(String(i.fecha));
       if (Number.isNaN(vence.getTime())) throw new Error(`fecha inválida: ${i.fecha}`);
+      if (vence.getTime() < ahora().getTime() - TOLERANCIA_PASADO_MS) {
+        throw new Error(`La fecha ya pasó (${i.fecha}): preguntale para cuándo hay que mandarlo`);
+      }
 
       const sb = supabase();
       const { data: lead, error: errLead } = await sb
