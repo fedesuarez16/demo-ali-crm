@@ -115,6 +115,7 @@ export default function GastosPage() {
   const [mantenimientoCrmCost, setMantenimientoCrmCost] = useState<string>('');
   const [plantillasCost, setPlantillasCost] = useState<string>('');
   const [ycloudCost, setYcloudCost] = useState<string>('');
+  const [mantenimientoPropsearchCost, setMantenimientoPropsearchCost] = useState<string>('');
   const [costsSaveStatus, setCostsSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [externos, setExternos] = useState<GastosExternos | null>(null);
   const [externosLoading, setExternosLoading] = useState(true);
@@ -133,6 +134,7 @@ export default function GastosPage() {
         setMantenimientoCrmCost(costs.mantenimiento_crm > 0 ? String(costs.mantenimiento_crm) : '');
         setPlantillasCost(costs.plantillas > 0 ? String(costs.plantillas) : '');
         setYcloudCost(costs.ycloud > 0 ? String(costs.ycloud) : '');
+        setMantenimientoPropsearchCost(costs.mantenimiento_propsearch > 0 ? String(costs.mantenimiento_propsearch) : '');
       } catch (e) {
         console.error('Error cargando system_costs:', e);
       }
@@ -149,6 +151,7 @@ export default function GastosPage() {
       mantenimiento_crm: overrides?.mantenimiento_crm ?? parseCost(mantenimientoCrmCost),
       plantillas: overrides?.plantillas ?? parseCost(plantillasCost),
       ycloud: overrides?.ycloud ?? parseCost(ycloudCost),
+      mantenimiento_propsearch: overrides?.mantenimiento_propsearch ?? parseCost(mantenimientoPropsearchCost),
     };
     setCostsSaveStatus('saving');
     try {
@@ -195,7 +198,8 @@ export default function GastosPage() {
 
   const totalMensual =
     parseCost(hostingCost) + parseCost(openaiCost) + parseCost(claudeCost) + parseCost(mantenimientoCost) +
-    parseCost(mantenimientoCrmCost) + parseCost(plantillasCost) + parseCost(ycloudCost);
+    parseCost(mantenimientoCrmCost) + parseCost(plantillasCost) + parseCost(ycloudCost) +
+    parseCost(mantenimientoPropsearchCost);
   const periodDayCount = periodDates.length;
   const gastoPeriodo = (totalMensual / DIAS_POR_MES) * periodDayCount;
 
@@ -409,7 +413,8 @@ export default function GastosPage() {
                         { id: 'gasto-hosting', label: 'Hosting', value: hostingCost, setter: setHostingCost, field: 'hosting' as const },
                         { id: 'gasto-openai',  label: 'OpenAI',  value: openaiCost,  setter: setOpenaiCost,  field: 'openai'  as const },
                         { id: 'gasto-claude',  label: 'Claude',  value: claudeCost,  setter: setClaudeCost,  field: 'claude'  as const },
-                        { id: 'gasto-mantenimiento-crm', label: 'Mantenimiento CRM y Propsearch', value: mantenimientoCrmCost, setter: setMantenimientoCrmCost, field: 'mantenimiento_crm' as const },
+                        { id: 'gasto-mantenimiento-crm', label: 'Mantenimiento CRM', value: mantenimientoCrmCost, setter: setMantenimientoCrmCost, field: 'mantenimiento_crm' as const },
+                        { id: 'gasto-mantenimiento-propsearch', label: 'Mantenimiento PropSearch', value: mantenimientoPropsearchCost, setter: setMantenimientoPropsearchCost, field: 'mantenimiento_propsearch' as const },
                       ],
                     },
                   ].map(({ titulo, items }) => (

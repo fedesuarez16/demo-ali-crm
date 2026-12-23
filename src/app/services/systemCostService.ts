@@ -21,9 +21,10 @@ export interface SystemCosts {
   mantenimiento_crm: number;
   plantillas: number;
   ycloud: number;
+  mantenimiento_propsearch: number;
 }
 
-const ZERO: SystemCosts = { hosting: 0, openai: 0, claude: 0, mantenimiento: 0, mantenimiento_crm: 0, plantillas: 0, ycloud: 0 };
+const ZERO: SystemCosts = { hosting: 0, openai: 0, claude: 0, mantenimiento: 0, mantenimiento_crm: 0, plantillas: 0, ycloud: 0, mantenimiento_propsearch: 0 };
 
 function toNumber(v: unknown): number {
   if (typeof v === 'number') return Number.isFinite(v) ? v : 0;
@@ -38,7 +39,7 @@ export async function getSystemCosts(): Promise<SystemCosts> {
   const supabase = getSupabase();
   const { data, error } = await (supabase as any)
     .from('system_costs')
-    .select('hosting, openai, claude, mantenimiento, mantenimiento_crm, plantillas, ycloud')
+    .select('hosting, openai, claude, mantenimiento, mantenimiento_crm, plantillas, ycloud, mantenimiento_propsearch')
     .eq('id', 1)
     .maybeSingle();
 
@@ -56,6 +57,7 @@ export async function getSystemCosts(): Promise<SystemCosts> {
     mantenimiento_crm: toNumber(data.mantenimiento_crm),
     plantillas: toNumber(data.plantillas),
     ycloud: toNumber(data.ycloud),
+    mantenimiento_propsearch: toNumber(data.mantenimiento_propsearch),
   };
 }
 
@@ -69,6 +71,7 @@ export async function updateSystemCosts(costs: SystemCosts): Promise<SystemCosts
     mantenimiento_crm: toNumber(costs.mantenimiento_crm),
     plantillas: toNumber(costs.plantillas),
     ycloud: toNumber(costs.ycloud),
+    mantenimiento_propsearch: toNumber(costs.mantenimiento_propsearch),
     updated_at: new Date().toISOString(),
   };
 
@@ -76,7 +79,7 @@ export async function updateSystemCosts(costs: SystemCosts): Promise<SystemCosts
     .from('system_costs')
     .update(payload)
     .eq('id', 1)
-    .select('hosting, openai, claude, mantenimiento, mantenimiento_crm, plantillas, ycloud')
+    .select('hosting, openai, claude, mantenimiento, mantenimiento_crm, plantillas, ycloud, mantenimiento_propsearch')
     .single();
 
   if (error) {
@@ -92,5 +95,6 @@ export async function updateSystemCosts(costs: SystemCosts): Promise<SystemCosts
     mantenimiento_crm: toNumber(data.mantenimiento_crm),
     plantillas: toNumber(data.plantillas),
     ycloud: toNumber(data.ycloud),
+    mantenimiento_propsearch: toNumber(data.mantenimiento_propsearch),
   };
 }
