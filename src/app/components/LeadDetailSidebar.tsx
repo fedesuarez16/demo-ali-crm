@@ -12,6 +12,7 @@ import { X, Phone, Mail, Calendar, MapPin, DollarSign, Home, User, Clock, FileTe
 import { cn } from '@/lib/utils';
 import { programarSeguimiento, getSeguimientosPendientes, actualizarFechaProgramada, ColaSeguimiento, existeSeguimientoParaLead, eliminarTodosSeguimientosPendientes } from '../services/mensajeService';
 import { useChatStatus } from '../../hooks/useChatStatus';
+import { getColumnLabel } from '../services/columnService';
 import { updateLead, getLeadById, deleteLead, reanalizarLead, setCalificacionAuto } from '../services/leadService';
 
 interface LeadDetailSidebarProps {
@@ -21,6 +22,7 @@ interface LeadDetailSidebarProps {
   isOpen: boolean;
   onEditLead?: (lead: Lead) => void;
   columnColors?: Record<string, string>;
+  columnLabels?: Record<string, string>;
   onLeadRefreshed?: (lead: Lead) => void;
   onLeadDeleted?: (leadId: string) => void;
 }
@@ -32,6 +34,7 @@ const LeadDetailSidebar: React.FC<LeadDetailSidebarProps> = ({
   isOpen,
   onEditLead,
   columnColors = {},
+  columnLabels = {},
   onLeadRefreshed,
   onLeadDeleted
 }) => {
@@ -591,7 +594,7 @@ const LeadDetailSidebar: React.FC<LeadDetailSidebarProps> = ({
                   style={getStatusVariant(lead.estado) === 'custom' ? getStatusBadgeStyle(lead.estado) : {}}
                   className={getStatusVariant(lead.estado) === 'custom' ? 'border' : ''}
                 >
-                  {lead.estado}
+                  {getColumnLabel(lead.estado, columnLabels) || lead.estado}
                 </Badge>
                 {/* Chat Status Indicator */}
                 {chatLoading ? (

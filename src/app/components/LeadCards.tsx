@@ -984,6 +984,7 @@ const LeadCards: React.FC<LeadCardsProps> = ({ leads, onLeadStatusChange, onEdit
         isOpen={showSidebar}
         onEditLead={onEditLead}
         columnColors={columnColors}
+        columnLabels={columnLabels}
         onLeadRefreshed={(refreshed) => setSelectedLead(refreshed)}
         onLeadDeleted={(deletedId) => {
           setSelectedLead(null);
