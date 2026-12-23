@@ -1,5 +1,5 @@
 // Tareas derivadas del CRM: una tarea sale de
-//   1. un lead que está en una columna del kanban que implica una acción (llamada, visita, ...), o
+//   1. un lead en una de las columnas de COLUMNAS_CON_TAREA (llamada, búsqueda, visita, seguimientos), o
 //   2. un evento del calendario vinculado a un lead (tiene hora exacta y gana sobre la columna), o
 //   3. un recontacto que el bot detectó en el chat ("vuelvo de vacaciones el 15"): tabla
 //      tareas_recontacto, "tareas Miranda". Mientras está pendiente reemplaza a la de la columna.
@@ -42,6 +42,27 @@ export function tipoTareaDeColumna(columna: string | null | undefined): TipoTare
   if (c.includes('busqueda')) return 'busqueda';
   if (/seguimiento|caliente|tibio|vender|referido|ofertaron/.test(c)) return 'contactar';
   return null;
+}
+
+/**
+ * Las únicas columnas del kanban que generan tarea (las pidió el equipo). Claves canónicas,
+ * no los labels: "seguimiento importante ali" se muestra como "Seguimiento Andrés",
+ * "seguimiento nanu" como "Seguimiento Nahír" y "seguimiento de magui" como "Seguimiento Magali".
+ */
+const COLUMNAS_CON_TAREA: Record<string, TipoTarea> = {
+  llamada: 'llamada',
+  'llamadas ali': 'llamada', // Llamadas Andrés
+  'llamadas nanu': 'llamada', // Llamadas Nahír
+  'llamo andres - (sin respuesta)': 'llamada',
+  busqueda: 'busqueda',
+  visita: 'visita',
+  'seguimiento importante ali': 'contactar',
+  'seguimiento nanu': 'contactar',
+  'seguimiento de magui': 'contactar',
+};
+
+export function tipoTareaDeLead(columna: string | null | undefined): TipoTarea | null {
+  return COLUMNAS_CON_TAREA[canonicalEstado(columna)] ?? null;
 }
 
 export interface LeadTarea {
@@ -214,7 +235,7 @@ export function construirTareas(
   });
 
   for (const l of leads) {
-    const tipo = tipoTareaDeColumna(l.estado);
+    const tipo = tipoTareaDeLead(l.estado);
     if (!tipo || conEvento.has(String(l.id)) || conRecontacto.has(String(l.id))) continue;
     const key = `lead-${l.id}`;
     const guardado = porKey.get(key);
@@ -269,6 +290,36 @@ export function agruparTareas(tareas: Tarea[], ahora: Date): TareasAgrupadas {
   g.vencidas.reverse();
   g.realizadas.sort((a, b) => (b.realizadaAt ?? '').localeCompare(a.realizadaAt ?? ''));
   return g;
+}
+
+export type IdSeccion = 'atrasadas' | 'hoy' | 'manana' | 'semana' | 'despues';
+export interface Seccion {
+  id: IdSeccion;
+  label: string;
+  tareas: Tarea[];
+}
+
+const SECCIONES: { id: IdSeccion; label: string }[] = [
+  { id: 'atrasadas', label: 'Atrasadas' },
+  { id: 'hoy', label: 'Hoy' },
+  { id: 'manana', label: 'Mañana' },
+  { id: 'semana', label: 'Próximos 7 días' },
+  { id: 'despues', label: 'Más adelante' },
+];
+
+function diasHasta(fecha: string, ahora: Date): number {
+  return Math.round((Date.parse(diaLocal(fecha)) - Date.parse(diaLocal(ahora))) / DIA_MS);
+}
+
+/** Lo que falta hacer, en el orden en que conviene hacerlo. Sin realizadas ni secciones vacías. */
+export function seccionesPorHacer(tareas: Tarea[], ahora: Date): Seccion[] {
+  const { vencidas, pendientes } = agruparTareas(tareas, ahora);
+  const porId: Record<IdSeccion, Tarea[]> = { atrasadas: vencidas, hoy: [], manana: [], semana: [], despues: [] };
+  for (const t of pendientes) {
+    const d = diasHasta(t.vence, ahora);
+    porId[d <= 0 ? 'hoy' : d === 1 ? 'manana' : d < 7 ? 'semana' : 'despues'].push(t);
+  }
+  return SECCIONES.map((s) => ({ ...s, tareas: porId[s.id] })).filter((s) => s.tareas.length > 0);
 }
 
 export type AccionTarea =

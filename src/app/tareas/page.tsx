@@ -3,10 +3,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
-  AlertTriangle,
   Bot,
   CalendarClock,
-  CalendarDays,
   Check,
   CheckCircle2,
   Clock,
@@ -25,6 +23,7 @@ import {
 } from 'lucide-react';
 import AppLayout from '../components/AppLayout';
 import { getAllLeads } from '../services/leadService';
+import { canonicalEstado, getKanbanColumns } from '../services/columnService';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -36,6 +35,9 @@ import {
   PLAZO_MAX_DIAS,
   TIPOS_TAREA,
   agruparTareas,
+  seccionesPorHacer,
+  type IdSeccion,
+  type Seccion,
   aplicarAccion,
   construirTareas,
   diaLocal,
@@ -47,16 +49,20 @@ import {
   type MensajeTarea,
   type RecontactoTarea,
   type SeguimientoTarea,
-  type Solapa,
   type Tarea,
   type TipoTarea,
 } from '@/lib/tareas/tareas';
 
-const SOLAPAS: { solapa: Solapa; label: string; icon: LucideIcon; color: string }[] = [
-  { solapa: 'pendientes', label: 'Pendientes', icon: CalendarDays, color: 'text-sky-600 dark:text-sky-400' },
-  { solapa: 'vencidas', label: 'Vencidas', icon: AlertTriangle, color: 'text-red-600 dark:text-red-400' },
-  { solapa: 'realizadas', label: 'Realizadas', icon: CheckCircle2, color: 'text-emerald-600 dark:text-emerald-400' },
-];
+type Vista = 'porhacer' | 'realizadas';
+
+/** Color de cada sección: el mismo en la tarjeta de resumen, el encabezado y la fila */
+const ESTILO_SECCION: Record<IdSeccion, { punto: string; texto: string }> = {
+  atrasadas: { punto: 'bg-red-500', texto: 'text-red-600 dark:text-red-400' },
+  hoy: { punto: 'bg-sky-500', texto: 'text-sky-600 dark:text-sky-400' },
+  manana: { punto: 'bg-amber-500', texto: 'text-amber-600 dark:text-amber-400' },
+  semana: { punto: 'bg-amber-300', texto: 'text-amber-600 dark:text-amber-400' },
+  despues: { punto: 'bg-muted-foreground/40', texto: 'text-muted-foreground' },
+};
 
 const ICONO_TIPO: Record<TipoTarea, LucideIcon> = {
   llamada: Phone,
@@ -69,6 +75,8 @@ const ICONO_TIPO: Record<TipoTarea, LucideIcon> = {
 };
 
 const POR_PAGINA = 50;
+/** Cuántas filas muestra cada sección antes del "Ver más" */
+const POR_SECCION = 15;
 
 const formatoFecha = new Intl.DateTimeFormat('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', weekday: 'short', day: 'numeric', month: 'short' });
 const formatoHora = new Intl.DateTimeFormat('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', hour: '2-digit', minute: '2-digit' });
@@ -102,7 +110,9 @@ function TareaFila({
   guardando,
   onAccion,
   onEditar,
+  etiquetaColumna,
 }: {
+  etiquetaColumna: string;
   t: Tarea;
   ahora: Date;
   vencida: boolean;
@@ -137,7 +147,7 @@ function TareaFila({
               {t.cita && <span className="italic">· “{t.cita}”</span>}
             </span>
           ) : (
-            <>Columna: {t.columna}</>
+            <>{etiquetaColumna}</>
           )}
         </p>
       </div>
@@ -282,7 +292,9 @@ export default function TareasPage() {
   const [error, setError] = useState<string | null>(null);
   const [ahora, setAhora] = useState(() => new Date());
   const [tipo, setTipo] = useState<TipoTarea | 'todas'>('todas');
-  const [solapa, setSolapa] = useState<Solapa>('pendientes');
+  const [vista, setVista] = useState<Vista>('porhacer');
+  const [etiquetas, setEtiquetas] = useState<Record<string, string>>({});
+  const [limites, setLimites] = useState<Partial<Record<IdSeccion, number>>>({});
   const [busqueda, setBusqueda] = useState('');
   const [limite, setLimite] = useState(POR_PAGINA);
   const [guardandoKey, setGuardandoKey] = useState<string | null>(null);
@@ -345,7 +357,12 @@ export default function TareasPage() {
 
   useEffect(() => {
     cargar();
+    getKanbanColumns()
+      .then((c) => setEtiquetas(c.columnLabels))
+      .catch(() => setEtiquetas({}));
   }, [cargar]);
+
+  const etiquetaDe = useCallback((t: Tarea) => (t.columna ? etiquetas[canonicalEstado(t.columna)] || t.columna : ''), [etiquetas]);
 
   const tareas = useMemo(
     () => construirTareas(leads, eventos, ahora, seguimientos, recontactos, mensajes),
@@ -386,10 +403,67 @@ export default function TareasPage() {
     return c;
   }, [tareas]);
 
-  useEffect(() => setLimite(POR_PAGINA), [solapa, tipo, busqueda]);
+  const secciones = useMemo(() => seccionesPorHacer(filtradas, ahora), [filtradas, ahora]);
+  const cuantas = (id: IdSeccion) => secciones.find((s) => s.id === id)?.tareas.length ?? 0;
 
-  const lista = agrupadas[solapa];
-  const solapaActual = SOLAPAS.find((s) => s.solapa === solapa)!;
+  useEffect(() => {
+    setLimite(POR_PAGINA);
+    setLimites({});
+  }, [vista, tipo, busqueda]);
+
+  const irA = (id: IdSeccion) => {
+    setVista('porhacer');
+    requestAnimationFrame(() => document.getElementById(`seccion-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  };
+
+  const RESUMEN: { label: string; n: number; detalle: string; estilo: string; onClick: () => void; activo: boolean }[] = [
+    { label: 'Atrasadas', n: cuantas('atrasadas'), detalle: 'ya vencieron', estilo: ESTILO_SECCION.atrasadas.texto, onClick: () => irA('atrasadas'), activo: false },
+    { label: 'Hoy', n: cuantas('hoy'), detalle: 'vencen hoy', estilo: ESTILO_SECCION.hoy.texto, onClick: () => irA('hoy'), activo: false },
+    {
+      label: 'Próximos 7 días',
+      n: cuantas('manana') + cuantas('semana'),
+      detalle: 'desde mañana',
+      estilo: ESTILO_SECCION.manana.texto,
+      onClick: () => irA(cuantas('manana') ? 'manana' : 'semana'),
+      activo: false,
+    },
+    { label: 'Realizadas', n: agrupadas.realizadas.length, detalle: 'ver historial', estilo: 'text-emerald-600 dark:text-emerald-400', onClick: () => setVista('realizadas'), activo: vista === 'realizadas' },
+  ];
+
+  const fila = (t: Tarea, vencida: boolean) => (
+    <TareaFila
+      key={t.key}
+      t={t}
+      ahora={ahora}
+      vencida={vencida}
+      guardando={guardandoKey === t.key}
+      onAccion={accionar}
+      onEditar={setEditando}
+      etiquetaColumna={etiquetaDe(t)}
+    />
+  );
+
+  const renderSeccion = (s: Seccion) => {
+    const limiteSeccion = limites[s.id] ?? POR_SECCION;
+    const estilo = ESTILO_SECCION[s.id];
+    return (
+      <section key={s.id} id={`seccion-${s.id}`} className="scroll-mt-4 rounded-lg border bg-card">
+        <header className="sticky top-0 z-10 flex items-center gap-2 rounded-t-lg border-b bg-card/95 px-4 py-2 backdrop-blur">
+          <span className={cn('h-2.5 w-2.5 rounded-full', estilo.punto)} />
+          <h2 className={cn('text-sm font-semibold', estilo.texto)}>{s.label}</h2>
+          <span className="rounded-full bg-muted px-2 text-xs tabular-nums text-muted-foreground">{s.tareas.length}</span>
+        </header>
+        <ul className="divide-y">{s.tareas.slice(0, limiteSeccion).map((t) => fila(t, s.id === 'atrasadas'))}</ul>
+        {s.tareas.length > limiteSeccion && (
+          <div className="border-t p-2 text-center">
+            <Button size="sm" variant="ghost" onClick={() => setLimites((l) => ({ ...l, [s.id]: limiteSeccion + POR_PAGINA }))}>
+              Ver {Math.min(POR_PAGINA, s.tareas.length - limiteSeccion)} más de {s.label.toLowerCase()}
+            </Button>
+          </div>
+        )}
+      </section>
+    );
+  };
 
   return (
     <AppLayout>
@@ -398,8 +472,8 @@ export default function TareasPage() {
           <div>
             <h1 className="text-xl font-semibold">Tareas</h1>
             <p className="text-sm text-muted-foreground">
-              Salen de los leads en columnas que implican una acción y de los eventos del calendario. Por defecto vencen a los {PLAZO_DEFAULT_DIAS} días de la
-              última interacción; el plazo se puede cambiar en cada tarea.
+              Lo que tenés que hacer, de lo más urgente a lo más lejano. Salen de las columnas de llamadas, búsqueda, visita y seguimientos, del
+              calendario, de Miranda y del copiloto. Las de columna vencen a los {PLAZO_DEFAULT_DIAS} días de la última interacción.
             </p>
           </div>
           <Button size="sm" variant="outline" onClick={cargar} disabled={cargando}>
@@ -417,32 +491,54 @@ export default function TareasPage() {
           <p className="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{error}</p>
         )}
 
-        <div className="grid grid-cols-3 gap-3">
-          {SOLAPAS.map((s) => {
-            const Icono = s.icon;
-            const activo = solapa === s.solapa;
-            return (
-              <button
-                key={s.solapa}
-                type="button"
-                onClick={() => setSolapa(s.solapa)}
-                className={cn('rounded-lg border bg-card p-3 text-left transition-colors hover:bg-muted/50', activo && 'ring-2 ring-primary')}
-              >
-                <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                  <Icono className={cn('h-4 w-4', s.color)} />
-                  {s.label}
-                </div>
-                <p className="mt-1 text-2xl font-semibold tabular-nums">{cargando ? '–' : agrupadas[s.solapa].length}</p>
-              </button>
-            );
-          })}
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          {RESUMEN.map((r) => (
+            <button
+              key={r.label}
+              type="button"
+              onClick={r.onClick}
+              disabled={cargando || (r.n === 0 && r.label !== 'Realizadas')}
+              className={cn(
+                'rounded-lg border bg-card p-3 text-left transition-colors hover:bg-muted/50 disabled:cursor-default disabled:hover:bg-card',
+                r.activo && 'ring-2 ring-primary',
+              )}
+            >
+              <p className={cn('text-xs font-medium', r.estilo)}>{r.label}</p>
+              <p className="mt-1 text-2xl font-semibold tabular-nums">{cargando ? '–' : r.n}</p>
+              <p className="text-[11px] text-muted-foreground">{r.detalle}</p>
+            </button>
+          ))}
         </div>
 
-        <div className="flex flex-col gap-3 md:flex-row md:items-center">
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-3 md:flex-row md:items-center">
+            <div className="inline-flex rounded-md border p-0.5">
+              {(
+                [
+                  { v: 'porhacer', label: 'Por hacer' },
+                  { v: 'realizadas', label: 'Realizadas' },
+                ] as const
+              ).map((o) => (
+                <button
+                  key={o.v}
+                  type="button"
+                  onClick={() => setVista(o.v)}
+                  className={cn('rounded px-3 py-1 text-sm transition-colors', vista === o.v ? 'bg-primary text-primary-foreground' : 'hover:bg-muted')}
+                >
+                  {o.label}
+                </button>
+              ))}
+            </div>
+            <div className="relative md:ml-auto md:w-64">
+              <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+              <Input value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Buscar por nombre o teléfono" className="pl-8" />
+            </div>
+          </div>
           <div className="flex flex-wrap gap-1.5">
             {[{ tipo: 'todas' as const, label: 'Todas' }, ...TIPOS_TAREA].map((t) => {
               const activo = tipo === t.tipo;
               const n = t.tipo === 'todas' ? tareas.length : conteoPorTipo[t.tipo] ?? 0;
+              if (n === 0 && !activo && t.tipo !== 'todas') return null;
               return (
                 <button
                   key={t.tipo}
@@ -458,10 +554,6 @@ export default function TareasPage() {
               );
             })}
           </div>
-          <div className="relative md:ml-auto md:w-64">
-            <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-            <Input value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Buscar por nombre o teléfono" className="pl-8" />
-          </div>
         </div>
 
         {cargando ? (
@@ -470,27 +562,24 @@ export default function TareasPage() {
               <Skeleton key={i} className="h-14 w-full" />
             ))}
           </div>
-        ) : lista.length === 0 ? (
-          <p className="py-12 text-center text-sm text-muted-foreground">No hay tareas {solapaActual.label.toLowerCase()} con estos filtros.</p>
+        ) : vista === 'porhacer' ? (
+          secciones.length === 0 ? (
+            <div className="flex flex-col items-center gap-2 py-12 text-center">
+              <CheckCircle2 className="h-8 w-8 text-emerald-500" />
+              <p className="text-sm font-medium">{busqueda || tipo !== 'todas' ? 'No hay tareas con estos filtros.' : 'No hay nada pendiente. ¡Al día!'}</p>
+            </div>
+          ) : (
+            <div className="flex flex-col gap-4">{secciones.map(renderSeccion)}</div>
+          )
+        ) : agrupadas.realizadas.length === 0 ? (
+          <p className="py-12 text-center text-sm text-muted-foreground">Todavía no hay tareas realizadas con estos filtros.</p>
         ) : (
           <section className="rounded-lg border bg-card">
-            <ul className="divide-y">
-              {lista.slice(0, limite).map((t) => (
-                <TareaFila
-                  key={t.key}
-                  t={t}
-                  ahora={ahora}
-                  vencida={solapa === 'vencidas'}
-                  guardando={guardandoKey === t.key}
-                  onAccion={accionar}
-                  onEditar={setEditando}
-                />
-              ))}
-            </ul>
-            {lista.length > limite && (
+            <ul className="divide-y">{agrupadas.realizadas.slice(0, limite).map((t) => fila(t, false))}</ul>
+            {agrupadas.realizadas.length > limite && (
               <div className="border-t p-2 text-center">
                 <Button size="sm" variant="ghost" onClick={() => setLimite((l) => l + POR_PAGINA)}>
-                  Ver {Math.min(POR_PAGINA, lista.length - limite)} más
+                  Ver {Math.min(POR_PAGINA, agrupadas.realizadas.length - limite)} más
                 </Button>
               </div>
             )}
