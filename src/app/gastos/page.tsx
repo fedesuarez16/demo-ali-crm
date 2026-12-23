@@ -114,6 +114,7 @@ export default function GastosPage() {
   const [mantenimientoCost, setMantenimientoCost] = useState<string>('');
   const [mantenimientoCrmCost, setMantenimientoCrmCost] = useState<string>('');
   const [plantillasCost, setPlantillasCost] = useState<string>('');
+  const [ycloudCost, setYcloudCost] = useState<string>('');
   const [costsSaveStatus, setCostsSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [externos, setExternos] = useState<GastosExternos | null>(null);
   const [externosLoading, setExternosLoading] = useState(true);
@@ -131,6 +132,7 @@ export default function GastosPage() {
         setMantenimientoCost(costs.mantenimiento > 0 ? String(costs.mantenimiento) : '');
         setMantenimientoCrmCost(costs.mantenimiento_crm > 0 ? String(costs.mantenimiento_crm) : '');
         setPlantillasCost(costs.plantillas > 0 ? String(costs.plantillas) : '');
+        setYcloudCost(costs.ycloud > 0 ? String(costs.ycloud) : '');
       } catch (e) {
         console.error('Error cargando system_costs:', e);
       }
@@ -146,6 +148,7 @@ export default function GastosPage() {
       mantenimiento: overrides?.mantenimiento ?? parseCost(mantenimientoCost),
       mantenimiento_crm: overrides?.mantenimiento_crm ?? parseCost(mantenimientoCrmCost),
       plantillas: overrides?.plantillas ?? parseCost(plantillasCost),
+      ycloud: overrides?.ycloud ?? parseCost(ycloudCost),
     };
     setCostsSaveStatus('saving');
     try {
@@ -192,7 +195,7 @@ export default function GastosPage() {
 
   const totalMensual =
     parseCost(hostingCost) + parseCost(openaiCost) + parseCost(claudeCost) + parseCost(mantenimientoCost) +
-    parseCost(mantenimientoCrmCost) + parseCost(plantillasCost);
+    parseCost(mantenimientoCrmCost) + parseCost(plantillasCost) + parseCost(ycloudCost);
   const periodDayCount = periodDates.length;
   const gastoPeriodo = (totalMensual / DIAS_POR_MES) * periodDayCount;
 
@@ -397,6 +400,7 @@ export default function GastosPage() {
                       items: [
                         { id: 'gasto-mantenimiento', label: 'Base de datos', value: mantenimientoCost, setter: setMantenimientoCost, field: 'mantenimiento' as const },
                         { id: 'gasto-plantillas', label: 'Gastos plantillas', value: plantillasCost, setter: setPlantillasCost, field: 'plantillas' as const },
+                        { id: 'gasto-ycloud', label: 'YCloud', value: ycloudCost, setter: setYcloudCost, field: 'ycloud' as const },
                       ],
                     },
                     {
