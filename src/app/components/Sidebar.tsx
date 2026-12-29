@@ -11,6 +11,7 @@ import {
   Clock,
   CalendarDays,
   ListTodo,
+  ListChecks,
   Building2,
   SearchCheck,
   Megaphone,
@@ -86,6 +87,7 @@ const menuCategories: MenuCategory[] = [
     items: [
       { name: 'Propiedades', path: '/propiedades', icon: Building2 },
       { name: 'Búsquedas', path: '/propiedades/busquedas', icon: SearchCheck },
+      { name: 'Alternativas', path: '/alternativas', icon: ListChecks },
       { name: 'Campañas Activas', path: '/campanas-activas', icon: Megaphone },
     ],
   },
