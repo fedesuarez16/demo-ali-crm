@@ -65,6 +65,8 @@ describe('normalizarDireccion', () => {
     ['18 e/ 37 y 38', '18 e/ 37 y 38'],
     ['Montevideo 1250', 'Montevideo 1250'],
     ['Calle 487 Entre 18 y 20 0', '487 e/ 18 y 20'],
+    ['Calle 21 00. Entre 462 y 464', '21 e/ 462 y 464'],
+    ['6 y 55', '6 y 55'],
     ['Calle 70 entre 11 y 12 819, La Plata, Provincia de Buenos Aires', '70 e/ 11 y 12'],
     ['58 e 16 y 17, La Plata', '58 e/ 16 y 17'],
     ['Calle 48 esquina 8, La Plata', '48 esq 8'],

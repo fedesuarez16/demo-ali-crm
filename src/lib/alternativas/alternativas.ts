@@ -66,6 +66,7 @@ export function normalizarDireccion(direccion: string): string {
     .trim()
     .replace(/\s+/g, ' ')
     .replace(/^calle (?=\d)/i, '')
+    .replace(/^(\d+\w*) \d+\.? (?=entre |e\/)/i, '$1 ')
     .replace(/ (?:entre |e\/ ?|e (?=\d))/i, ' e/ ')
     .replace(/ esquina /i, ' esq ')
     .replace(/( e\/ .+? y \S+(?: .+)?) \d+$/i, '$1');
