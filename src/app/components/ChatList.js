@@ -773,12 +773,38 @@ const ChatList = ({ onSelectChat, selectedChat, targetPhoneNumber }) => {
     }
   };
 
+  // Busca directo por contacto en Chatwoot: cubre chats viejos y resueltos, que
+  // loadAllChats no trae (solo recorre las últimas ~500 conversaciones abiertas).
+  const searchChatsOnServer = async ({ phoneNumbers = [], query = '' }) => {
+    try {
+      const response = await fetch('/api/chats/search', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phoneNumbers, query })
+      });
+      if (!response.ok) {
+        console.warn('⚠️ Error buscando chats en servidor:', response.status);
+        return [];
+      }
+      const data = await response.json();
+      return data.success ? data.data || [] : [];
+    } catch (error) {
+      console.error('❌ Error buscando chats en servidor:', error);
+      return [];
+    }
+  };
+
   // Efecto para buscar leads y chats cuando cambia el query de búsqueda
   useEffect(() => {
+    // Evita que una búsqueda anterior más lenta pise los resultados de la actual
+    let cancelled = false;
+
     const performSearch = async () => {
       if (!searchQuery.trim()) {
         setSearchedLeads([]);
         setSearchedChats([]);
+        setIsSearchingLeads(false);
+        setIsSearchingChats(false);
         return;
       }
       
@@ -790,12 +816,14 @@ const ChatList = ({ onSelectChat, selectedChat, targetPhoneNumber }) => {
       let leadsResults = [];
       try {
         leadsResults = await searchLeads(query);
+        if (cancelled) return;
         setSearchedLeads(leadsResults);
       } catch (error) {
+        if (cancelled) return;
         console.error('Error searching leads:', error);
         setSearchedLeads([]);
       } finally {
-        setIsSearchingLeads(false);
+        if (!cancelled) setIsSearchingLeads(false);
       }
       
       // SIEMPRE buscar chats cuando hay un query de búsqueda
@@ -803,7 +831,34 @@ const ChatList = ({ onSelectChat, selectedChat, targetPhoneNumber }) => {
       setIsSearchingChats(true);
       try {
         let foundChats = [];
-        
+
+        // Los teléfonos de los leads resuelven los números parciales y los nombres que
+        // difieren entre el CRM y Chatwoot. El endpoint compara los últimos 10 dígitos,
+        // así que necesita números completos.
+        const queryDigits = queryIsPhone ? query.replace(/\D/g, '') : '';
+        const isFullPhone = queryDigits.length >= 10;
+        const leadPhones = leadsResults
+          .map(lead => normalizePhoneNumber(lead.telefono || lead.whatsapp_id || ''))
+          .filter(phone => phone.length >= 10);
+        const phonesByLast10 = new Map(
+          [...(isFullPhone ? [queryDigits] : []), ...leadPhones].map(phone => [phone.slice(-10), phone])
+        );
+        const phonesToSearch = [...phonesByLast10.values()].slice(0, 10);
+        // Con 1 o 2 letras coincide casi cualquier contacto
+        const textToSearch = !queryIsPhone && query.length >= 3 ? query : '';
+
+        if (phonesToSearch.length > 0 || textToSearch) {
+          foundChats = await searchChatsOnServer({ phoneNumbers: phonesToSearch, query: textToSearch });
+          if (cancelled) return;
+
+          if (foundChats.length > 0) {
+            // Mostrar ya lo encontrado mientras sigue la carga exhaustiva
+            setSearchedChats(foundChats);
+            // Con el número completo ya está resuelto: no hace falta seguir
+            if (isFullPhone) return;
+          }
+        }
+
         // Si es un número de teléfono o encontramos leads, usar búsqueda por números (más eficiente)
         if (queryIsPhone || leadsResults.length > 0) {
           const phoneNumbers = [];
@@ -823,13 +878,16 @@ const ChatList = ({ onSelectChat, selectedChat, targetPhoneNumber }) => {
           
           // Buscar chats por estos números
           if (phoneNumbers.length > 0) {
-            foundChats = await searchChatsByPhoneNumbers(phoneNumbers);
+            const loadedMatches = await searchChatsByPhoneNumbers(phoneNumbers);
+            const foundIds = new Set(foundChats.map(chat => chat.id));
+            foundChats = [...foundChats, ...loadedMatches.filter(chat => !foundIds.has(chat.id))];
           }
         }
         
         // SIEMPRE hacer una búsqueda general por query para encontrar por nombre, mensaje, propiedad, etc.
         // Esto asegura que encontremos chats incluso si no están en los leads o no es un número
         const generalSearchChats = await searchAllChatsByQuery(query);
+        if (cancelled) return;
         
         // Combinar resultados, eliminando duplicados
         const allFoundChats = [...foundChats];
@@ -841,16 +899,20 @@ const ChatList = ({ onSelectChat, selectedChat, targetPhoneNumber }) => {
         
         setSearchedChats(allFoundChats);
       } catch (error) {
+        if (cancelled) return;
         console.error('Error searching chats:', error);
         setSearchedChats([]);
       } finally {
-        setIsSearchingChats(false);
+        if (!cancelled) setIsSearchingChats(false);
       }
     };
     
     // Debounce la búsqueda para evitar demasiadas llamadas
     const timeoutId = setTimeout(performSearch, 300);
-    return () => clearTimeout(timeoutId);
+    return () => {
+      cancelled = true;
+      clearTimeout(timeoutId);
+    };
   }, [searchQuery]);
 
   // Función para filtrar chats basado en la búsqueda

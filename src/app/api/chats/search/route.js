@@ -23,13 +23,19 @@ const normalizePhoneNumber = (phone) => {
 // Convención del proyecto: comparar por los últimos 10 dígitos
 const last10 = (digits) => digits.slice(-10);
 
+// Tope de contactos por búsqueda de texto (cada uno implica un pedido más a Chatwoot)
+const MAX_CONTACTS_BY_TEXT = 20;
+
 export async function POST(request) {
   try {
-    const { phoneNumbers } = await request.json();
+    const body = await request.json();
+    const phoneNumbers = Array.isArray(body.phoneNumbers) ? body.phoneNumbers : [];
+    // Texto libre: Chatwoot lo busca en el nombre del contacto
+    const textQuery = typeof body.query === 'string' ? body.query.trim() : '';
 
-    if (!phoneNumbers || !Array.isArray(phoneNumbers) || phoneNumbers.length === 0) {
+    if (phoneNumbers.length === 0 && !textQuery) {
       return NextResponse.json(
-        { error: 'Se requiere un array de números de teléfono' },
+        { error: 'Se requiere un array de números de teléfono o un texto a buscar' },
         { status: 400 }
       );
     }
@@ -58,83 +64,87 @@ export async function POST(request) {
     const seenConversationIds = new Set();
     const notFound = [];
 
-    for (const rawPhone of phoneNumbers) {
+    // contacts/search matchea nombre, phone_number e identifier (cubre formatos JID/WAID)
+    const searchContacts = async (query) => {
+      const searchRes = await fetch(
+        `${baseUrl}/api/v1/accounts/${accountId}/contacts/search?q=${encodeURIComponent(query)}&sort=-last_activity_at`,
+        { headers }
+      );
+
+      if (!searchRes.ok) {
+        console.warn('⚠️ Error buscando contacto:', searchRes.status);
+        return [];
+      }
+
+      const searchData = await searchRes.json();
+      return searchData.payload || [];
+    };
+
+    // Agrega a foundChats las conversaciones del contacto. Devuelve si tenía alguna.
+    const addConversations = async (contact) => {
+      const convRes = await fetch(
+        `${baseUrl}/api/v1/accounts/${accountId}/contacts/${contact.id}/conversations`,
+        { headers }
+      );
+
+      if (!convRes.ok) {
+        console.warn(`⚠️ Error obteniendo conversaciones del contacto ${contact.id}:`, convRes.status);
+        return false;
+      }
+
+      const convData = await convRes.json();
+      const conversations = convData.payload || [];
+
+      for (const conversation of conversations) {
+        if (seenConversationIds.has(conversation.id)) continue;
+        seenConversationIds.add(conversation.id);
+
+        foundChats.push({
+          ...conversation,
+          enriched_phone_number: normalizePhoneNumber(contact.phone_number || contact.identifier || '') || null,
+          enriched_identifier: contact.identifier || null,
+          enriched_phone_raw: contact.phone_number || null,
+          enriched_phone_candidates: [contact.phone_number, contact.identifier].filter(Boolean),
+        });
+      }
+
+      return conversations.length > 0;
+    };
+
+    const searchByPhone = async (rawPhone) => {
       const normalized = normalizePhoneNumber(rawPhone);
-      if (!normalized) continue;
+      if (!normalized) return;
 
       const target = last10(normalized);
-      console.log('🔍 Buscando contacto en Chatwoot para número:', normalized);
 
-      // 1. Buscar el contacto por número. contacts/search matchea phone_number
-      //    e identifier, así que cubre formatos JID/WAID. Se reintenta con los
-      //    últimos 10 dígitos por si el contacto está guardado sin código de país.
+      // Se reintenta con los últimos 10 dígitos por si el contacto está guardado
+      // sin código de país.
       let matchingContacts = [];
-      for (const query of [normalized, target]) {
-        const searchRes = await fetch(
-          `${baseUrl}/api/v1/accounts/${accountId}/contacts/search?q=${encodeURIComponent(query)}`,
-          { headers }
-        );
-
-        if (!searchRes.ok) {
-          console.warn('⚠️ Error buscando contacto:', searchRes.status);
-          continue;
-        }
-
-        const searchData = await searchRes.json();
-        matchingContacts = (searchData.payload || []).filter(contact => {
-          const candidates = [contact.phone_number, contact.identifier]
+      for (const query of new Set([normalized, target])) {
+        matchingContacts = (await searchContacts(query)).filter(contact =>
+          [contact.phone_number, contact.identifier]
             .filter(Boolean)
-            .map(normalizePhoneNumber);
-          return candidates.some(candidate => candidate && last10(candidate) === target);
-        });
+            .map(normalizePhoneNumber)
+            .some(candidate => candidate && last10(candidate) === target)
+        );
 
         if (matchingContacts.length > 0) break;
       }
 
-      if (matchingContacts.length === 0) {
-        console.warn('⚠️ Ningún contacto en Chatwoot coincide con:', normalized);
-        notFound.push(normalized);
-        continue;
-      }
+      // Puede haber contactos duplicados para el mismo número
+      const results = await Promise.all(matchingContacts.map(addConversations));
+      if (!results.some(Boolean)) notFound.push(normalized);
+    };
 
-      // 2. Traer las conversaciones de cada contacto que coincide (puede haber
-      //    contactos duplicados para el mismo número)
-      let foundAnyConversation = false;
-      for (const contact of matchingContacts) {
-        const convRes = await fetch(
-          `${baseUrl}/api/v1/accounts/${accountId}/contacts/${contact.id}/conversations`,
-          { headers }
-        );
+    const searchByText = async (text) => {
+      const contacts = await searchContacts(text);
+      await Promise.all(contacts.slice(0, MAX_CONTACTS_BY_TEXT).map(addConversations));
+    };
 
-        if (!convRes.ok) {
-          console.warn(`⚠️ Error obteniendo conversaciones del contacto ${contact.id}:`, convRes.status);
-          continue;
-        }
-
-        const convData = await convRes.json();
-        const conversations = convData.payload || [];
-
-        for (const conversation of conversations) {
-          if (seenConversationIds.has(conversation.id)) continue;
-          seenConversationIds.add(conversation.id);
-          foundAnyConversation = true;
-
-          console.log(`✅ Conversación ${conversation.id} encontrada para ${normalized} (contacto ${contact.id})`);
-          foundChats.push({
-            ...conversation,
-            enriched_phone_number: normalizePhoneNumber(contact.phone_number || contact.identifier || '') || null,
-            enriched_identifier: contact.identifier || null,
-            enriched_phone_raw: contact.phone_number || null,
-            enriched_phone_candidates: [contact.phone_number, contact.identifier].filter(Boolean),
-          });
-        }
-      }
-
-      if (!foundAnyConversation) {
-        console.warn('⚠️ Contacto existe pero sin conversaciones para:', normalized);
-        notFound.push(normalized);
-      }
-    }
+    await Promise.all([
+      ...phoneNumbers.map(searchByPhone),
+      ...(textQuery ? [searchByText(textQuery)] : []),
+    ]);
 
     // Más reciente primero — el cliente selecciona data[0]
     foundChats.sort((a, b) =>
