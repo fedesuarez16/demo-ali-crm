@@ -13,6 +13,7 @@ import {
   listarTipos,
 } from '@/lib/calendario/servicio';
 import { resumenConversacion, resumenGeneral } from './resumenes';
+import { HERRAMIENTA_CHAT_LEAD } from './chatLead';
 import { HERRAMIENTA_MENSAJE } from './mensajes';
 import { HERRAMIENTAS_RUEDA } from './rueda';
 
@@ -189,5 +190,6 @@ export const HERRAMIENTAS: Herramienta[] = [
     },
   },
   HERRAMIENTA_MENSAJE,
+  HERRAMIENTA_CHAT_LEAD,
   ...HERRAMIENTAS_RUEDA,
 ];
